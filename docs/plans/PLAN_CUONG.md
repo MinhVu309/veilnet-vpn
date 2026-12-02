@@ -2,7 +2,7 @@
 
 > Cho **Cường** và AI hỗ trợ. Đọc kèm `CONVENTIONS.md`.
 > **Vai trò:** bảo đảm sản phẩm chạy đúng như kế hoạch, ghi lại bằng chứng kiểm thử, viết tài liệu cho người dùng, thiết kế giao diện, chuẩn bị slide và demo.
-> **Phạm vi:** `test/manual/`, `docs/user-guide.md`, `docs/admin-guide.md`, `docs/design/`, `docs/meetings/`, `docs/reports/kiem-thu-*.md`, GitHub Issues, Google Sheet (cập nhật cùng Vũ). Code duy nhất: dữ liệu demo (seed) ở tuần 3, có Trí duyệt.
+> **Phạm vi:** `test/manual/`, `docs/user-guide.md`, `docs/admin-guide.md`, `docs/design/`, `docs/meetings/`, `docs/reports/kiem-thu-*.md`, GitHub Issues, Google Sheet (cập nhật cùng Vũ). Code duy nhất: dữ liệu demo (seed) ở tuần 3, Trí góp ý, Vũ merge.
 > **Không sửa:** code trong `internal/`, `cmd/`, `web/admin/src`. Thấy lỗi thì mở Issue cho chủ package.
 
 ## 0. Cách làm việc
@@ -43,7 +43,7 @@
 **Tuần 3 (21–27/12)**
 - **CU-05** Chạy toàn bộ test case M3, mở Issue, kiểm lại sau khi sửa. Kiểm thử đổi mạng (Wi-Fi sang 4G) và tự kết nối lại. *Xong khi:* không còn Issue P1 mở.
 - **CU-06** Viết `docs/user-guide.md` (cài và dùng client Linux/Windows) và `docs/admin-guide.md` (dùng web admin), có ảnh chụp từng bước.
-- **CU-07** Dữ liệu demo: soạn danh sách user/thiết bị mẫu (tên, email, ghi chú) và nhờ AI viết lệnh seed theo hướng dẫn của Trí; Trí duyệt PR. *Xong khi:* chạy lệnh seed, web admin hiện đủ dữ liệu demo.
+- **CU-07** Dữ liệu demo: soạn danh sách user/thiết bị mẫu (tên, email, ghi chú) và nhờ AI viết lệnh seed theo hướng dẫn của Trí; Trí góp ý, Vũ merge PR. *Xong khi:* chạy lệnh seed, web admin hiện đủ dữ liệu demo.
 
 **Tuần 4 (28/12–03/01)**
 - **CU-08** Chạy benchmark bằng `lab/bench.sh` của Trí theo đúng hướng dẫn (không tự điền số), chụp kết quả, điền bảng trong `docs/reports/benchmark.md`.
@@ -74,7 +74,7 @@
 
 ## 4. Quy tắc cho AI (khi Cường dùng)
 - Đọc `CONVENTIONS.md` và file này trước mỗi phiên.
-- Dùng AI để: giải thích lệnh Linux/Git, soạn test case, sửa câu chữ tài liệu, gợi ý bố cục slide, viết lệnh seed (Trí duyệt).
+- Dùng AI để: giải thích lệnh Linux/Git, soạn test case, sửa câu chữ tài liệu, gợi ý bố cục slide, viết lệnh seed (Trí góp ý).
 - Không để AI sửa code trong `internal/`, `cmd/`, `web/admin/src`.
 - Kết quả kiểm thử và số liệu benchmark phải là kết quả chạy thật, không để AI tự điền.
 - Không dán khóa riêng, mật khẩu, token vào AI.
