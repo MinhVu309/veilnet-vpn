@@ -55,7 +55,7 @@ veilnet-vpn/
   CONVENTIONS.md  README.md  Makefile  .golangci.yml  .github/
 ```
 
-`CODEOWNERS` gán theo bảng trên. PR đụng package của người khác cần chủ package duyệt.
+Bảng trên ghi người viết code cho từng phần. **Người duyệt và merge mọi PR là Vũ** (`CODEOWNERS` để `@MinhVu309` cho toàn repo). Chủ package liên quan được nhờ đọc và góp ý trong PR, nhưng không merge.
 
 ## 3. Hợp đồng giao thức v0.1 (bản nháp — Vũ + Việt chốt thành v1.0 trước 13/12)
 
@@ -175,11 +175,12 @@ killSwitch: false
 ## 6. Quy ước làm việc
 
 ### 6.1 Git
-- `main` được bảo vệ. Không push thẳng `main`. Mọi thay đổi qua PR, **CI xanh** + **≥ 1 người duyệt**, merge kiểu **squash**, xóa nhánh sau khi merge.
+- `main` được bảo vệ. Không push thẳng `main`. Mọi thay đổi qua PR, **CI xanh**, **chỉ Vũ duyệt và merge**, merge kiểu **squash**, xóa nhánh sau khi merge.
+- Thành viên tạo nhánh, push và mở PR; không ai khác ngoài Vũ bấm merge (ruleset của repo chặn sẵn).
 - Tên nhánh: `feature/<mã-việc>-<mo-ta-ngan>`, `fix/...`, `docs/...`, `test/...`. Ví dụ `feature/VI-05-handshake`.
 - Commit theo Conventional Commits: `<type>(<scope>): <mô tả>`; `type` ∈ feat, fix, docs, test, refactor, perf, chore; `scope` = tên package. Ví dụ `feat(ipam): cấp IP tĩnh theo thiết bị`. Mỗi commit một ý.
 - PR: tiêu đề có mã việc `[VI-05] Handshake INIT/RESP`; mô tả gồm *Làm gì*, *Cách test*, *Log/ảnh*, *AI hỗ trợ phần nào*. Mỗi PR nên ≤ 400 dòng thay đổi.
-- Duyệt PR trong 24 giờ. PR đổi `docs/protocol.md`, `internal/crypto` hoặc interface ở mục 4: **Vũ + Việt** cùng duyệt.
+- Vũ duyệt PR trong 24 giờ. PR đổi `docs/protocol.md`, `internal/crypto` hoặc interface ở mục 4: Vũ nhờ Việt đọc và góp ý trước khi merge.
 
 ### 6.2 Code Go
 - `gofmt`, `go vet`, `golangci-lint` sạch trước khi push (`make lint`). Go 1.23+.
@@ -191,8 +192,8 @@ killSwitch: false
 - Web admin: TypeScript strict, ESLint + Prettier, component PascalCase.
 
 ### 6.3 Hợp đồng
-- `docs/protocol.md` là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa tài liệu **trước**, Vũ + Việt duyệt, tăng version, báo nhóm, rồi mới sửa code.
-- Interface ở mục 4 chỉ đổi qua PR có chủ package liên quan duyệt.
+- `docs/protocol.md` là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa tài liệu **trước**, Việt góp ý, Vũ duyệt và merge, tăng version, báo nhóm, rồi mới sửa code.
+- Interface ở mục 4 chỉ đổi qua PR có chủ package liên quan đồng ý trong phần bình luận; Vũ merge.
 - Quyết định kỹ thuật ghi vào sheet **Quyết định** và `docs/decisions.md` theo mã `D-xx`.
 
 ### 6.4 Bảo mật
@@ -219,7 +220,7 @@ killSwitch: false
 - Người được giao việc chịu trách nhiệm cuối cùng: đọc hiểu, chạy test, giải thích được từng dòng khi thầy hỏi.
 - Không dán khóa riêng, mật khẩu, token, dữ liệu cá nhân vào AI.
 - AI chỉ sửa trong package của người dùng nó. Không để AI sửa `docs/protocol.md`, interface mục 4 hay package người khác; AI đề xuất thì ghi lại cho chủ package quyết.
-- Code mật mã AI gợi ý phải có test vector chuẩn (RFC 7748, RFC 8439, RFC 5869) và được Việt duyệt.
+- Code mật mã AI gợi ý phải có test vector chuẩn (RFC 7748, RFC 8439, RFC 5869) và được Việt đọc, góp ý trước khi Vũ merge.
 - Hỏi trước khi thêm thư viện ngoài danh sách: `golang.zx2c4.com/wireguard/tun`, `golang.org/x/crypto`, `modernc.org/sqlite`, `github.com/go-chi/chi/v5`, `github.com/golang-jwt/jwt/v5`, `gopkg.in/yaml.v3`, `github.com/wailsapp/wails/v2`, `github.com/flynn/noise` (chỉ khi dùng phương án dự phòng). Frontend (`web/admin`, GUI): React, Vite, TypeScript, React Router, TanStack Query, Tailwind CSS, shadcn/ui, Recharts, qrcode.react, React Hook Form, Zod.
 - Không commit Co-Authored-By: Claude Opus  <noreply@anthropic.com> Claude-Session: 
 - không thêm AI vào Contributors trên git 

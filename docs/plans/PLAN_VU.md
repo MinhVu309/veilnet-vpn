@@ -61,7 +61,7 @@ D01 tên/repo · D02 Go một module · D04 UDP/51900/little-endian/MTU 1400 · 
 | `server.Core` (Trí) | 18/12 |
 | Bản chạy được mỗi thứ Bảy để Cường kiểm thử | hằng tuần |
 
-Việc của nhóm trưởng mỗi tuần: duyệt PR trong 24 giờ, kiểm sheet tối thứ Bảy, điều phối họp Chủ nhật, phát hiện người bị chặn và chuyển việc.
+Việc của nhóm trưởng mỗi tuần: là người duy nhất duyệt và merge PR (trong 24 giờ, squash merge, xóa nhánh), PR của chính mình merge bằng quyền admin bypass, kiểm sheet tối thứ Bảy, điều phối họp Chủ nhật, phát hiện người bị chặn và chuyển việc.
 
 ## 4. Rủi ro và dự phòng
 - **Tích hợp dồn cuối tuần:** mỗi package có fake/stub từ tuần 1 (`FakeStore`, `FakeAllocator`, `PlainCipher`) để server chạy được trước khi phần thật xong.

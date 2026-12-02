@@ -67,7 +67,7 @@ D03 thuật toán + phương án dự phòng `flynn/noise` · D11 server không 
 | Primitives + `genkey` (Vũ, Vĩnh, Trí dùng để sinh khóa) | 10/12 |
 | `Initiator` (Vĩnh), `Responder` (Vũ) | 17/12 |
 | `Cipher` | 18/12 |
-| Duyệt mọi PR đụng mật mã hoặc `docs/protocol.md` | trong 24 giờ |
+| Đọc và góp ý mọi PR đụng mật mã hoặc `docs/protocol.md` (Vũ merge) | trong 24 giờ |
 
 Bạn cần: `protocol` encode/decode của Vũ (10/12). Trong lúc chờ, tự định nghĩa struct tạm trong test.
 
