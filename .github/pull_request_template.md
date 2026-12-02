@@ -9,9 +9,8 @@
 
 ## Log / ảnh (nếu có)
 
-## AI hỗ trợ
-- Phần nào do AI sinh:
-- Đã kiểm bằng cách nào:
+## Issue liên quan
+Fixes #
 
 ## Checklist
 - [ ] Chỉ sửa trong package của mình (hoặc chủ package đã đồng ý)

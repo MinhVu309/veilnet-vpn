@@ -9,18 +9,22 @@
 /docs/protocol.md       @MinhVu309
 # Việt: /internal/crypto/ (thêm username Việt, đồng duyệt docs/protocol.md)
 /internal/crypto/       @MinhVu309
-# Vĩnh: tun, client, CLI, GUI
+# Vĩnh: tun, client, CLI, GUI, web admin
 /internal/tun/          @MinhVu309
 /internal/client/       @MinhVu309
 /cmd/veilnet/           @MinhVu309
 /cmd/veilnet-gui/       @MinhVu309
-# Trí: ipam, netcfg, shaper, deploy, lab
+/web/                   @MinhVu309
+# Trí: ipam, netcfg, store, admin API, deploy, lab
 /internal/ipam/         @MinhVu309
 /internal/netcfg/       @MinhVu309
-/internal/shaper/       @MinhVu309
-/deploy/                @MinhVu309
-/lab/                   @MinhVu309
-# Cường: store, admin, web
 /internal/store/        @MinhVu309
 /internal/admin/        @MinhVu309
-/web/                   @MinhVu309
+/deploy/                @MinhVu309
+/lab/                   @MinhVu309
+# Cường: kiểm thử, tài liệu, thiết kế
+/test/manual/           @MinhVu309
+/docs/design/           @MinhVu309
+/docs/meetings/         @MinhVu309
+/docs/user-guide.md     @MinhVu309
+/docs/admin-guide.md    @MinhVu309
