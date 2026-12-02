@@ -1,0 +1,5 @@
+interface: { name: veilnet0, privateKey: "<base64>" }
+server: { endpoint: "203.0.113.10:51900", publicKey: "<base64>" }
+routing: { mode: full, splitRoutes: [10.8.0.0/24] }
+keepaliveSeconds: 15
+killSwitch: false

@@ -1,0 +1,26 @@
+# Thay @MinhVu309 bằng username GitHub của từng người khi cả nhóm đã vào repo.
+# Vũ
+*                       @MinhVu309
+/internal/protocol/     @MinhVu309
+/internal/server/       @MinhVu309
+/internal/config/       @MinhVu309
+/cmd/veilnet-server/    @MinhVu309
+/test/e2e/              @MinhVu309
+/docs/protocol.md       @MinhVu309
+# Việt: /internal/crypto/ (thêm username Việt, đồng duyệt docs/protocol.md)
+/internal/crypto/       @MinhVu309
+# Vĩnh: tun, client, CLI, GUI
+/internal/tun/          @MinhVu309
+/internal/client/       @MinhVu309
+/cmd/veilnet/           @MinhVu309
+/cmd/veilnet-gui/       @MinhVu309
+# Trí: ipam, netcfg, shaper, deploy, lab
+/internal/ipam/         @MinhVu309
+/internal/netcfg/       @MinhVu309
+/internal/shaper/       @MinhVu309
+/deploy/                @MinhVu309
+/lab/                   @MinhVu309
+# Cường: store, admin, web
+/internal/store/        @MinhVu309
+/internal/admin/        @MinhVu309
+/web/                   @MinhVu309
