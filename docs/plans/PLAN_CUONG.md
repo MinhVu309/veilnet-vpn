@@ -1,94 +1,83 @@
-# PLAN_CUONG.md — Hệ thống quản trị người dùng: DB, admin API, web admin (repo `veilnet-vpn`)
+# PLAN_CUONG.md — Kiểm thử (QA), tài liệu và thiết kế giao diện (repo `veilnet-vpn`)
 
 > Cho **Cường** và AI hỗ trợ. Đọc kèm `CONVENTIONS.md`.
-> **Phạm vi:** `internal/store`, `internal/admin`, `web/admin`, `docs/admin-api.md`, hướng dẫn quản trị.
-> **Không sửa:** `internal/server` (chỉ gọi `server.Core`), `internal/crypto` (chỉ gọi `GenerateKeyPair`), các package khác.
+> **Vai trò:** bảo đảm sản phẩm chạy đúng như kế hoạch, ghi lại bằng chứng kiểm thử, viết tài liệu cho người dùng, thiết kế giao diện, chuẩn bị slide và demo.
+> **Phạm vi:** `test/manual/`, `docs/user-guide.md`, `docs/admin-guide.md`, `docs/design/`, `docs/meetings/`, `docs/reports/kiem-thu-*.md`, GitHub Issues, Google Sheet (cập nhật cùng Vũ). Code duy nhất: dữ liệu demo (seed) ở tuần 3, có Trí duyệt.
+> **Không sửa:** code trong `internal/`, `cmd/`, `web/admin/src`. Thấy lỗi thì mở Issue cho chủ package.
 
-## 0. Hợp đồng bạn sở hữu
+## 0. Cách làm việc
 
-**Database (D08):** SQLite qua `modernc.org/sqlite` (không cần CGO), migration SQL đánh số trong `internal/store/migrations/` chạy tự động khi khởi động.
-```
-admins(id, username UNIQUE, password_hash, created_at)
-users(id, full_name, email UNIQUE, note, enabled, created_at)
-devices(id, user_id → users ON DELETE CASCADE, name, public_key UNIQUE, static_ip NULL,
-        enabled, rate_limit_kbps NULL, last_handshake_ts BLOB NULL, created_at, last_seen_at NULL)
-sessions(id, device_id, endpoint, virtual_ip, started_at, ended_at NULL, rx_bytes, tx_bytes, end_reason NULL)
-audit_log(id, admin_id, action, target_type, target_id, at, detail_json)
-```
-- `DeviceStore` (CONVENTIONS mục 4) dành cho server: `GetDeviceByPublicKey` phải nhanh (index trên `public_key`); thiết bị **hoặc** user bị khóa → `Enabled=false`.
-- **Không lưu khóa riêng của client (D11).** Khi admin bấm "Tạo thiết bị" mà không nhập public key: server gọi `crypto.GenerateKeyPair`, lưu public key, trả file `veilnet.yaml` (và mã QR) **đúng một lần** trong response; sau đó không lấy lại được.
+**Thiết kế giao diện (Figma):**
+- Web admin: Đăng nhập · Tổng quan · Người dùng · Thiết bị (tạo, tải cấu hình, mã QR, khóa) · Phiên online (nút ngắt kết nối) · Thống kê · Nhật ký.
+- App client: một màn hình với nút Bật/Tắt, trạng thái, IP ảo, tốc độ, nút chọn file cấu hình.
+- Vĩnh dựng giao diện bằng React + Tailwind + shadcn/ui, nên thiết kế dùng các thành phần có sẵn của shadcn (bảng, form, dialog, nút) để Vĩnh làm nhanh. Xuất ảnh PNG vào `docs/design/`.
 
-**Admin API (D09, D10):** base `/api/v1`, JSON camelCase, lỗi `{"error":{"code","message"}}`. Chỉ nghe `10.8.0.1:8080` và `127.0.0.1:8080`.
+**Test case thủ công** (`test/manual/<mốc>.md`), mỗi ca một dòng:
 
-| Method | Đường dẫn | Ghi chú |
-|---|---|---|
-| POST | `/auth/login` · `/auth/logout` · GET `/auth/me` | bcrypt, JWT trong cookie HttpOnly SameSite=Strict, hết hạn 8 giờ; khóa 5 phút sau 5 lần sai |
-| GET/POST | `/users` | tìm kiếm, phân trang |
-| GET/PATCH/DELETE | `/users/{id}` | khóa user → `Core.DisableDevice` cho mọi thiết bị |
-| GET/POST | `/users/{id}/devices` | POST trả `clientConfig` một lần nếu server sinh khóa |
-| PATCH/DELETE | `/devices/{id}` | đổi tên, `enabled`, `staticIp`, `rateLimitKbps`; khóa/xóa → `Core.DisableDevice` |
-| GET | `/sessions` | phiên đang online từ `Core.ListSessions` |
-| POST | `/sessions/{deviceId}/kick` | `Core.Kick` |
-| GET | `/sessions/history?from&to&deviceId` | từ bảng `sessions` |
-| GET | `/stats/summary` · `/stats/traffic?deviceId&range` | tổng user/thiết bị/online, lưu lượng theo thời gian |
-| GET | `/audit` | nhật ký thao tác admin |
-| GET | `/health` | không cần đăng nhập |
+| Mã | Mục tiêu | Các bước | Kết quả mong đợi | Kết quả thực tế | Đạt/Không | Bằng chứng |
+|---|---|---|---|---|---|---|
+| M1-01 | Ping qua tunnel thô | Trên client-a chạy `ping 10.8.0.1` | Có phản hồi | | | ảnh/log |
 
-- Mọi thao tác thay đổi dữ liệu ghi `audit_log`. Không log mật khẩu, token, cookie, nội dung `clientConfig`.
-- Lấy mẫu thống kê: mỗi 10 s đọc `Core.ListSessions`, lưu điểm lưu lượng vào bảng `traffic_samples(device_id, at, rx, tx)` (thêm migration), giữ 7 ngày.
+**Báo lỗi** bằng GitHub Issue:
+- Tiêu đề: `[package] mô tả ngắn`, ví dụ `[client] down không trả lại DNS cũ`.
+- Nội dung: các bước tái hiện, kết quả mong đợi, kết quả thực tế, ảnh/log, máy/hệ điều hành.
+- Nhãn: `bug` + mức `P1` (chặn demo) / `P2` (sai chức năng) / `P3` (giao diện, chữ). Gán chủ package (xem CONVENTIONS mục 2).
+- Khi PR sửa lỗi merge, Cường kiểm lại rồi mới đóng Issue.
 
-**Web admin:** React + Vite + TypeScript, build tĩnh, nhúng vào binary server bằng `embed` và phục vụ ở `/`. Trang: Đăng nhập · Tổng quan · Người dùng · Thiết bị (tạo, tải cấu hình/QR, khóa, IP tĩnh) · Phiên online (kick) · Thống kê (biểu đồ) · Nhật ký.
+**Biên bản họp** (`docs/meetings/YYYY-MM-DD.md`): ai có mặt, demo được gì, việc trễ, quyết định mới (chép sang tab Quyết định), việc tuần sau.
 
-## 1. Quyết định liên quan
-D08 SQLite · D09 admin chạy chung tiến trình, chỉ nghe trong VPN · D10 auth admin · D11 không lưu khóa riêng client.
+**Dùng Git ở mức cơ bản:** tạo nhánh `docs/CU-xx-...`, thêm file markdown/ảnh, mở PR. Không cần biết Go. Nếu vướng Git, nhờ Vũ hoặc nhờ AI giải thích từng lệnh.
 
-## 2. Việc theo tuần
+## 1. Việc theo tuần
 
 **Tuần 0 (03–06/12)**
-- **CU-01** Viết `docs/admin-api.md` bản nháp (bảng trên + ví dụ request/response) và vẽ phác màn hình web admin (giấy hoặc Figma). *Xong khi:* nhóm duyệt trong họp 06/12.
+- **CU-01** Thiết kế Figma cho web admin và app client theo mục 0; tạo mẫu biên bản họp; tạo nhãn Issue (`bug`, `P1`, `P2`, `P3`, tên package). *Xong khi:* nhóm duyệt thiết kế trong họp 06/12, ảnh nằm trong `docs/design/`.
 
-**Tuần 1 (07–13/12) — M1**
-- **CU-02** `internal/store`: kết nối SQLite, migration, repository cho users/devices/sessions/admins/audit; `DeviceStore`; `FakeStore` trong bộ nhớ để Vũ dùng trước. Lệnh tạo admin đầu tiên `veilnet-server admin create`. *Xong khi:* test repository xanh, coverage ≥ 60%.
-- **CU-03** `internal/admin` khung: router chi, middleware (request id, recover, auth JWT, giới hạn body 64 KB), `/health`, `/auth/*`, CRUD `/users`. *Xong khi:* test HTTP bằng `httptest` cho đăng nhập đúng/sai/khóa tạm, CRUD users.
+**Tuần 1 (07–13/12)**
+- **CU-02** Viết test case mốc M1 (`test/manual/M1.md`): dựng lab theo hướng dẫn của Trí, ping qua tunnel thô, server/client khởi động và tắt sạch. Chạy thử trên lab vào thứ Bảy, ghi kết quả. Ghi biên bản họp Chủ nhật, cập nhật sheet cùng Vũ. *Xong khi:* có bảng kết quả M1 kèm ảnh.
 
-**Tuần 2 (14–20/12) — M2**
-- **CU-04** API thiết bị: tạo (nhập public key hoặc server sinh khóa → trả `clientConfig` một lần), sửa, khóa, IP tĩnh, xóa. File cấu hình đúng định dạng `veilnet.yaml` của Vĩnh. *Xong khi:* tạo thiết bị trên API → dùng file cấu hình đó, client kết nối được.
-- **CU-05** Hoàn thiện `DeviceStore` cho server, `RecordSessionStart/End`, lưu `last_handshake_ts` cho chống phát lại handshake (phối hợp Việt). *Xong khi:* Vũ thay `FakeStore` bằng store thật, E2E vẫn xanh.
+**Tuần 2 (14–20/12)**
+- **CU-03** Kiểm thử ra Internet qua VPN: `curl ifconfig.me` trước/sau khi bật, DNS qua tunnel, tải file lớn, mở Wireshark chứng minh gói tin đã mã hóa; hai client ping nhau. Viết `docs/reports/kiem-thu-M2.md`, mở Issue cho lỗi tìm được. *Xong khi:* báo cáo có kết quả từng phép thử.
+- **CU-04** Viết test case cho web admin và app client (`test/manual/M3-web-admin.md`, `M3-app.md`) dựa trên thiết kế và `docs/admin-api.md` của Trí: đăng nhập đúng/sai, tạo user, tạo thiết bị, tải cấu hình, kết nối, ngắt kết nối, khóa thiết bị.
 
-**Tuần 3 (21–27/12) — M3**
-- **CU-06** API phiên + thống kê + kick + audit, gọi `server.Core`. *Xong khi:* kick qua API làm client rớt trong ≤ 2 s (cùng VU-11).
-- **CU-07** Web admin React đủ các trang ở mục 0; tải cấu hình và hiện QR khi tạo thiết bị; biểu đồ lưu lượng; thông báo lỗi rõ ràng. Nhúng vào binary. *Xong khi:* đăng nhập từ trình duyệt của máy client qua `http://10.8.0.1:8080`, làm được toàn bộ luồng: tạo user → tạo thiết bị → client kết nối → thấy online → kick → khóa.
+**Tuần 3 (21–27/12)**
+- **CU-05** Chạy toàn bộ test case M3, mở Issue, kiểm lại sau khi sửa. Kiểm thử đổi mạng (Wi-Fi sang 4G) và tự kết nối lại. *Xong khi:* không còn Issue P1 mở.
+- **CU-06** Viết `docs/user-guide.md` (cài và dùng client Linux/Windows) và `docs/admin-guide.md` (dùng web admin), có ảnh chụp từng bước.
+- **CU-07** Dữ liệu demo: soạn danh sách user/thiết bị mẫu (tên, email, ghi chú) và nhờ AI viết lệnh seed theo hướng dẫn của Trí; Trí duyệt PR. *Xong khi:* chạy lệnh seed, web admin hiện đủ dữ liệu demo.
 
-**Tuần 4 (28/12–03/01) — M4**
-- **CU-08** Hoàn thiện giao diện, dữ liệu demo (`seed`), hướng dẫn quản trị có ảnh; kiểm bảo mật API (truy cập khi chưa đăng nhập → 401, sai id → 404, không lộ public key người khác ngoài trang quản trị).
-- **CU-09** Chương báo cáo "Hệ thống quản trị người dùng" + slide phần mình.
+**Tuần 4 (28/12–03/01)**
+- **CU-08** Chạy benchmark bằng `lab/bench.sh` của Trí theo đúng hướng dẫn (không tự điền số), chụp kết quả, điền bảng trong `docs/reports/benchmark.md`.
+- **CU-09** Làm slide bảo vệ (khung chung, mỗi người gửi nội dung phần mình), soạn kịch bản demo cùng Vũ, quay video demo dự phòng.
+- **CU-10** Chương báo cáo "Kiểm thử và đánh giá": phương pháp, danh sách test case, kết quả, lỗi đã tìm và đã sửa, số liệu benchmark. Nộp cho Vũ trước 31/12.
 
-## 3. Phối hợp
+## 2. Phối hợp
 
 | Bạn cần | Từ ai | Hạn |
 |---|---|---|
-| `crypto.GenerateKeyPair` | Việt | 10/12 |
-| Định dạng `veilnet.yaml` | Vĩnh | 13/12 |
-| `server.Core` | Vũ (VU-09) | 18/12 |
+| Hướng dẫn dựng lab | Trí (TR-01) | 06/12 |
+| Bản chạy được để test M1 | Vũ, Vĩnh | 12/12 |
+| `docs/admin-api.md` | Trí | 13/12 |
+| Web admin + app bản đầu | Vĩnh | 24/12 |
+| `lab/bench.sh` | Trí (TR-10) | 29/12 |
 
 | Người khác cần từ bạn | Hạn |
 |---|---|
-| `FakeStore` + `DeviceStore` interface (Vũ) | 10/12 |
-| `DeviceStore` thật (Vũ) | 17/12 |
-| Cột `rate_limit_kbps` (Trí, nếu làm TR-06) | 22/12 |
+| Thiết kế Figma (Vĩnh) | 06/12 |
+| Kết quả kiểm thử + Issue mỗi tuần (cả nhóm) | thứ Bảy hằng tuần |
+| Biên bản họp | tối Chủ nhật |
+| Slide khung | 30/12 |
 
-## 4. Rủi ro và dự phòng
-- **`server.Core` trễ:** dùng `FakeCore` trả dữ liệu giả để làm web admin trước.
-- **Web admin tốn thời gian:** ưu tiên thứ tự trang: Thiết bị → Phiên online → Người dùng → Thống kê → Nhật ký. Thiếu thời gian thì bỏ biểu đồ, giữ bảng số.
-- **Lộ trang quản trị ra Internet:** chỉ nghe 10.8.0.1 và 127.0.0.1; kiểm bằng `ss -ltnp` trong báo cáo.
+## 3. Rủi ro và dự phòng
+- **Chưa quen lab Linux:** ngồi cùng Trí buổi đầu dựng lab; ghi lại từng lệnh vào `test/manual/lab-notes.md`.
+- **Bản build chưa sẵn để test:** viết trước test case, khi có bản thì chạy ngay; ghi rõ ca nào chưa chạy được và vì sao.
+- **Không chắc một kết quả là lỗi hay đúng:** hỏi chủ package trong nhóm chat trước khi mở Issue.
 
-## 5. Quy tắc cho AI (khi Cường dùng)
-- Đọc `CONVENTIONS.md` và file này trước mỗi phiên. Chỉ sửa trong phạm vi ở đầu file.
-- SQL dùng tham số (`?`), không ghép chuỗi. Mật khẩu chỉ lưu hash bcrypt. Không log mật khẩu, token, cookie, `clientConfig`.
-- Frontend escape mọi dữ liệu người dùng nhập (React mặc định escape; cấm `dangerouslySetInnerHTML`).
-- Đổi schema → thêm migration mới, không sửa migration đã merge.
-- Không thêm thư viện ngoài danh sách khi chưa hỏi (frontend: React, Vite, TypeScript, một thư viện biểu đồ và một thư viện QR được duyệt ở họp 06/12).
-- Cuối mỗi việc tóm tắt: đã làm, endpoint/trang nào, cách chạy, còn tồn đọng.
+## 4. Quy tắc cho AI (khi Cường dùng)
+- Đọc `CONVENTIONS.md` và file này trước mỗi phiên.
+- Dùng AI để: giải thích lệnh Linux/Git, soạn test case, sửa câu chữ tài liệu, gợi ý bố cục slide, viết lệnh seed (Trí duyệt).
+- Không để AI sửa code trong `internal/`, `cmd/`, `web/admin/src`.
+- Kết quả kiểm thử và số liệu benchmark phải là kết quả chạy thật, không để AI tự điền.
+- Không dán khóa riêng, mật khẩu, token vào AI.
 
-## 6. Prompt mở đầu
-> Đọc CONVENTIONS.md và PLAN_CUONG.md. Làm **CU-02**: `internal/store` với SQLite (`modernc.org/sqlite`), migration, repository, `DeviceStore` và `FakeStore`. Không lưu khóa riêng client. Xong thì dừng, tóm tắt và chờ duyệt.
+## 5. Prompt mở đầu
+> Đọc CONVENTIONS.md và PLAN_CUONG.md. Giúp mình viết **CU-02**: file `test/manual/M1.md` gồm các test case cho mốc M1 (lab 3 máy, ping qua tunnel thô, server/client khởi động và tắt sạch) theo bảng mẫu ở mục 0. Giải thích từng lệnh Linux cần chạy.
