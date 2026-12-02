@@ -53,18 +53,18 @@ D03 thuật toán + phương án dự phòng `flynn/noise` · D11 server không 
 - **VI-06** `Cipher` cho DATA: Seal/Open, counter, replay, gói sai tag bị bỏ. Benchmark `go test -bench` (MB/s với gói 1400 byte). *Xong khi:* không cấp phát bộ nhớ trong vòng nóng (`-benchmem` = 0 alloc/op nếu được), số liệu ghi vào PR.
 
 **Tuần 3 (21–27/12)**
-- **VI-07** Rekey: client tự handshake lại sau REKEY_AFTER_TIME hoặc REKEY_AFTER_MESSAGES; phiên giữ `current` + `previous` để gói đang bay không rớt; khóa quá REJECT_AFTER_TIME bị từ chối. Phối hợp VU-10 và VH-06. *Xong khi:* chạy `ping -i 0.2` 10 phút qua 4 lần rekey, mất gói 0.
-- **VI-08** Chống DoS handshake (nâng cao): rate limit INIT theo IP nguồn; khi vượt ngưỡng thì yêu cầu cookie (COOKIE_REPLY + mac2). Nếu không kịp: chỉ làm rate limit và ghi rõ trong báo cáo.
+- **VI-07** Rekey: client tự handshake lại sau REKEY_AFTER_TIME hoặc REKEY_AFTER_MESSAGES; phiên giữ `current` + `previous` để gói đang bay không rớt; khóa quá REJECT_AFTER_TIME bị từ chối. Phối hợp VU-10 và VH-07. *Xong khi:* chạy `ping -i 0.2` 10 phút qua 4 lần rekey, mất gói 0.
+- **VI-08** Chống DoS handshake: giới hạn số gói INIT theo IP nguồn (token bucket), vượt ngưỡng thì bỏ gói. Cookie (COOKIE_REPLY + mac2) đã bỏ khỏi phạm vi để giảm khối lượng; ghi là hướng phát triển trong báo cáo. *Xong khi:* gửi 10.000 INIT/giây, server vẫn phục vụ client thật.
 
 **Tuần 4 (28/12–03/01)**
-- **VI-09** Security review: checklist (nonce không lặp, replay, xác thực client, server im lặng với lỗi, không log bí mật, khóa ephemeral được xóa), fuzz `ConsumeInit` và `Open` mỗi hàm 10 phút, ảnh Wireshark chứng minh payload đã mã hóa. Viết `docs/reports/security-review.md` kèm rủi ro còn lại.
+- **VI-09** Security review: checklist (nonce không lặp, replay, xác thực client, server im lặng với lỗi, không log bí mật, khóa ephemeral được xóa), fuzz `ConsumeInit` và `Open` mỗi hàm 10 phút, ảnh Wireshark chứng minh payload đã mã hóa. Kiểm thử bảo mật API quản trị của Trí: gọi khi chưa đăng nhập → 401, id của người khác/không tồn tại → 404, thử SQL injection ở ô tìm kiếm, cookie có HttpOnly + SameSite, API chỉ nghe 10.8.0.1/127.0.0.1. Viết `docs/reports/security-review.md` kèm rủi ro còn lại; lỗi tìm được mở Issue cho Trí.
 - **VI-10** Chương báo cáo "Thiết kế giao thức và mật mã" + slide phần mình; chuẩn bị trả lời câu hỏi của thầy về handshake.
 
 ## 3. Phối hợp
 
 | Người khác cần từ bạn | Hạn |
 |---|---|
-| Primitives + `genkey` (Vũ, Vĩnh, Cường dùng để sinh khóa) | 10/12 |
+| Primitives + `genkey` (Vũ, Vĩnh, Trí dùng để sinh khóa) | 10/12 |
 | `Initiator` (Vĩnh), `Responder` (Vũ) | 17/12 |
 | `Cipher` | 18/12 |
 | Duyệt mọi PR đụng mật mã hoặc `docs/protocol.md` | trong 24 giờ |

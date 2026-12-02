@@ -23,6 +23,15 @@ Nhóm: Vũ (nhóm trưởng), Việt, Vĩnh, Trí, Cường.
 
 Tiến độ và phân công: Google Sheet của nhóm (tab Công việc).
 
+## Phân vai
+| Người | Mảng |
+|---|---|
+| Vũ | BE: server core, nhóm trưởng |
+| Việt | BE: mật mã, bảo mật |
+| Vĩnh | App client + FE web admin |
+| Trí | Hạ tầng mạng + BE quản trị (DB, API) |
+| Cường | Kiểm thử, tài liệu, thiết kế UI |
+
 ## Lệnh
 | Lệnh | Việc |
 |---|---|

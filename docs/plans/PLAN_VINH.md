@@ -1,71 +1,86 @@
-# PLAN_VINH.md — TUN và ứng dụng client (repo `veilnet-vpn`)
+# PLAN_VINH.md — Ứng dụng client và frontend (repo `veilnet-vpn`)
 
 > Cho **Vĩnh** và AI hỗ trợ. Đọc kèm `CONVENTIONS.md`.
-> **Phạm vi:** `internal/tun` (dùng chung cho cả server), `internal/client`, `cmd/veilnet` (trừ `genkey` của Việt), `cmd/veilnet-gui`, `docs/user-guide.md`.
-> **Không sửa:** `internal/crypto`, `internal/server`, `internal/netcfg` (route/NAT phía server là của Trí), `web/admin`.
+> **Phạm vi:** `internal/tun` (dùng chung cho cả server), `internal/client`, `cmd/veilnet` (trừ `genkey` của Việt), `cmd/veilnet-gui`, `web/admin`.
+> **Không sửa:** `internal/crypto`, `internal/server`, `internal/netcfg`, `internal/admin` (API của Trí; cần đổi thì báo Trí).
 
 ## 0. Hợp đồng bạn sở hữu
-- **`tun.Device`** (CONVENTIONS mục 4). Dựa trên `golang.zx2c4.com/wireguard/tun` (D06): Linux dùng `/dev/net/tun`, Windows dùng Wintun (cần `wintun.dll` cạnh file chạy + quyền Administrator). Bọc lại để `Read/Write` đọc/ghi **đúng một gói IP**, ẩn offset/batch của thư viện.
-- **File cấu hình client** `veilnet.yaml` (CONVENTIONS mục 5). Khóa riêng có thể nằm trong file (quyền 0600) hoặc đọc từ đường dẫn.
-- **CLI:**
-  - `veilnet up -c veilnet.yaml` · `veilnet down` · `veilnet status` (IP ảo, server, thời gian kết nối, rx/tx, lần handshake cuối).
-  - Chạy nền: `up` ghi pid + socket điều khiển cục bộ (Unix socket / named pipe) để `status` và GUI đọc trạng thái.
-- **Client engine** (`internal/client`): trạng thái `Disconnected → Handshaking → Connected → Reconnecting`. Phát sự kiện trạng thái qua channel để CLI/GUI hiển thị.
-- **Route:**
-  - Full-tunnel: thêm `0.0.0.0/1` và `128.0.0.0/1` qua TUN, **giữ route /32 tới IP server qua gateway cũ** (không thì gói UDP tự chui vào tunnel → treo).
-  - Split-tunnel: chỉ route `splitRoutes`.
-  - DNS: đặt DNS nhận trong TunnelConfig khi full-tunnel (Linux `resolvectl`, Windows `netsh`). Khôi phục khi `down`.
+
+### 0.1 Client VPN
+- **`tun.Device`** (CONVENTIONS mục 4), dựa trên `golang.zx2c4.com/wireguard/tun` (D06): Linux `/dev/net/tun`, Windows Wintun (cần `wintun.dll` + quyền Administrator). `Read/Write` đúng một gói IP.
+- **Cấu hình** `veilnet.yaml` (CONVENTIONS mục 5). Khóa riêng trong file quyền 0600 hoặc đọc từ đường dẫn.
+- **CLI:** `veilnet up -c veilnet.yaml` · `veilnet down` · `veilnet status`. `up` chạy nền, mở socket điều khiển cục bộ (Unix socket / named pipe) để `status` và GUI đọc trạng thái.
+- **Engine** (`internal/client`): `Disconnected → Handshaking → Connected → Reconnecting`, phát sự kiện qua channel.
+- **Route:** full-tunnel thêm `0.0.0.0/1` + `128.0.0.0/1` qua TUN và **giữ route /32 tới IP server qua gateway cũ**; split-tunnel chỉ route `splitRoutes`. Đặt DNS nhận từ server khi full-tunnel, khôi phục khi `down`.
+- Không làm kill-switch (đã bỏ để giảm khối lượng).
+
+### 0.2 Web admin (`web/admin`)
+- **Bộ công nghệ (D14):** React + Vite + TypeScript strict, React Router, TanStack Query, Tailwind CSS + shadcn/ui, Recharts, qrcode.react, React Hook Form + Zod. ESLint + Prettier.
+- **Thiết kế:** theo ảnh Figma của Cường trong `docs/design/`.
+- **API:** theo `docs/admin-api.md` của Trí. Gọi `fetch` với `credentials: "include"` (cookie HttpOnly), không lưu token ở localStorage.
+- **Trang:** Đăng nhập · Tổng quan · Người dùng · Thiết bị (tạo, tải `veilnet.yaml`, mã QR, khóa, IP tĩnh) · Phiên online (ngắt kết nối) · Thống kê (biểu đồ lưu lượng) · Nhật ký.
+- Dev: `npm run dev` với proxy `/api` tới `127.0.0.1:8080`. Build ra `web/admin/dist`, Trí nhúng vào binary server.
+- Cấm `dangerouslySetInnerHTML`. Hiển thị `clientConfig` một lần rồi xóa khỏi state.
+
+### 0.3 GUI app (Wails, tối giản)
+Một màn hình: chọn file cấu hình, nút Bật/Tắt, trạng thái, IP ảo, tốc độ rx/tx. Giao tiếp với engine qua socket điều khiển. Dùng lại component Tailwind/shadcn từ web admin.
 
 ## 1. Quyết định liên quan
-D05 client Linux trước, Windows tuần 3 · D06 thư viện TUN · D12 Wails cho GUI, CLI là bắt buộc.
+D05 client Linux trước, Windows sau · D06 thư viện TUN · D12 Wails, CLI là bắt buộc · D14 thư viện frontend.
 
 ## 2. Việc theo tuần
 
 **Tuần 0 (03–06/12)**
-- **VH-01** Thử `wireguard-go/tun` trên VM Linux: tạo TUN, gán IP, đọc gói, in header IPv4 (src, dst, protocol). Ghi lại các lệnh cần quyền root/`CAP_NET_ADMIN`. *Xong khi:* `ping` tới IP trong dải TUN thì chương trình in ra được gói ICMP.
+- **VH-01** Thử `wireguard-go/tun` trên VM Linux: tạo TUN, đọc gói, in header IPv4. Khởi tạo `web/admin` bằng Vite + React + TS + Tailwind + shadcn/ui (chỉ khung, chưa có trang). *Xong khi:* ping vào dải TUN thì in được gói ICMP; `npm run build` chạy được.
 
 **Tuần 1 (07–13/12) — M1**
-- **VH-02** `internal/tun` Linux: `Open(name, mtu)`, gán IP/MTU, `Read/Write` một gói, `Close` dọn interface. Test chạy trong network namespace (bỏ qua nếu không có quyền: `t.Skip`). *Xong khi:* Vũ dùng được cho server (hạn 10/12).
-- **VH-03** Client thô: đọc `veilnet.yaml`, TUN ↔ UDP **không mã hóa** (cờ `--insecure-plain`, xóa ở VH-04). *Xong khi:* cùng VU-05, client-a ping 10.8.0.1 trên lab.
+- **VH-02** `internal/tun` Linux: `Open`, gán IP/MTU, `Read/Write`, `Close` dọn interface. Test trong netns, `t.Skip` khi thiếu quyền. *Xong khi:* Vũ dùng được (10/12).
+- **VH-03** Client thô: đọc `veilnet.yaml`, TUN ↔ UDP chưa mã hóa (`--insecure-plain`). *Xong khi:* cùng VU-05 ping được 10.8.0.1.
 
 **Tuần 2 (14–20/12) — M2**
-- **VH-04** Tích hợp `crypto.Initiator` + `Cipher`: handshake, nhận TunnelConfig, tự gán IP ảo/MTU cho TUN, mã hóa DATA. Thử lại handshake theo HANDSHAKE_RETRY. *Xong khi:* ping qua tunnel mã hóa.
-- **VH-05** Route full-tunnel + DNS trên Linux; CLI `up/down/status` với socket điều khiển. `down` khôi phục route/DNS cũ kể cả khi tiến trình bị Ctrl+C. *Xong khi:* `curl ifconfig.me` ra IP server; sau `down` mạng trở lại bình thường.
+- **VH-04** Client tích hợp `Initiator` + `Cipher` (Việt), nhận TunnelConfig, tự gán IP/MTU, thử lại handshake. *Xong khi:* ping qua tunnel mã hóa.
+- **VH-05** Route full-tunnel + DNS trên Linux; CLI `up/down/status` với socket điều khiển; `down` khôi phục route/DNS kể cả khi Ctrl+C. *Xong khi:* `curl ifconfig.me` ra IP server; sau `down` mạng trở lại bình thường.
+- **VH-06** Web admin: layout, đăng nhập/đăng xuất, trang Người dùng (danh sách, tạo, sửa, khóa) theo API của Trí. *Xong khi:* đăng nhập và quản lý user được trên `npm run dev` nối với server lab.
 
 **Tuần 3 (21–27/12) — M3**
-- **VH-06** Keepalive phía client, phát hiện mất kết nối (không nhận gói nào quá 2×KEEPALIVE), handshake lại tự động, roaming khi đổi mạng. Kill-switch tùy chọn: khi `Reconnecting` thì chặn traffic ra ngoài trừ UDP tới server (nftables trên Linux). Rekey do Việt cung cấp, bạn gọi theo lịch. *Xong khi:* rút Wi-Fi rồi cắm lại, tunnel tự phục hồi không cần chạy lại lệnh.
-- **VH-07** Windows: TUN qua Wintun, route bằng `netsh`/IP Helper, chạy quyền Administrator, đóng gói `veilnet.exe` + `wintun.dll`. *Xong khi:* máy Windows kết nối được server lab và ra Internet.
-- **VH-08** GUI Wails (`veilnet-gui`): nhập/chọn file cấu hình, nút Bật/Tắt, trạng thái, IP ảo, tốc độ rx/tx, chọn full/split. GUI nói chuyện với engine qua socket điều khiển, không tự giữ khóa. *Xong khi:* demo bật/tắt từ GUI trên một hệ điều hành (Windows ưu tiên).
+- **VH-07** Keepalive phía client, phát hiện mất kết nối, tự handshake lại, roaming; gọi rekey theo lịch của Việt. *Xong khi:* rút Wi-Fi rồi cắm lại, tunnel tự phục hồi.
+- **VH-08** Web admin: trang Thiết bị (tạo, tải cấu hình, mã QR, khóa, IP tĩnh), Phiên online (ngắt kết nối), Tổng quan + Thống kê (Recharts), Nhật ký. *Xong khi:* làm trọn luồng tạo user → tạo thiết bị → client kết nối → thấy online → ngắt → khóa qua `http://10.8.0.1:8080`. Giao bản cho Cường kiểm thử trước 24/12.
+- **VH-09** Client Windows: Wintun, route `netsh`/IP Helper, đóng gói `veilnet.exe` + `wintun.dll`. Nếu đến 24/12 chưa xong, chuyển cho Vũ và tập trung VH-08. *Xong khi:* máy Windows kết nối server lab và ra Internet.
 
 **Tuần 4 (28/12–03/01) — M4**
-- **VH-09** Kiểm thử client trên Linux + Windows theo checklist (kết nối, đổi mạng, kill-switch, down sạch); viết `docs/user-guide.md` có ảnh; quay video demo dự phòng.
-- **VH-10** Chương báo cáo "Ứng dụng client và tầng TUN" + slide phần mình.
+- **VH-10** GUI Wails tối giản theo mục 0.3, xong trước khi đóng băng 30/12. *Xong khi:* demo bật/tắt từ GUI trên một hệ điều hành.
+- **VH-11** Sửa lỗi theo Issue của Cường (ưu tiên P1, P2), hoàn thiện giao diện. *Xong khi:* không còn Issue P1 ở package của bạn.
+- **VH-12** Chương báo cáo "Ứng dụng client và giao diện quản trị" + slide phần mình.
 
 ## 3. Phối hợp
 
 | Bạn cần | Từ ai | Hạn |
 |---|---|---|
+| Thiết kế Figma | Cường (CU-01) | 06/12 |
 | `protocol` | Vũ | 10/12 |
+| `docs/admin-api.md` | Trí | 13/12 |
+| Auth + users API | Trí | 16/12 |
 | `Initiator`, `Cipher` | Việt | 17/12 · 18/12 |
-| Server chạy được trên lab | Vũ + Trí | 13/12 |
-| File cấu hình client do web admin sinh | Cường (CU-04) | 19/12 |
+| API thiết bị | Trí | 19/12 |
+| API phiên, thống kê | Trí (TR-08) | 23/12 |
 
 | Người khác cần từ bạn | Hạn |
 |---|---|
-| `tun.Device` Linux (Vũ, Trí dùng cho server) | 10/12 |
-| CLI chạy ổn để E2E (Vũ, Trí) | 20/12 |
+| `tun.Device` Linux (Vũ, Trí) | 10/12 |
+| CLI chạy ổn để E2E và kiểm thử (Vũ, Cường) | 20/12 |
+| Web admin bản đủ trang để kiểm thử (Cường) | 24/12 |
+| `web/admin/dist` để nhúng (Trí) | 26/12 |
 
 ## 4. Rủi ro và dự phòng
-- **Wintun/quyền Windows rắc rối:** làm Linux trước đủ tính năng; Windows là mục tiêu tuần 3, nếu không kịp thì demo client trên Linux VM.
-- **Route vòng (UDP chui vào tunnel):** luôn thêm route /32 tới server trước khi đổi default route; viết test kiểm tra thứ tự.
-- **GUI tốn thời gian:** GUI chỉ là vỏ; nếu trễ, demo bằng CLI `status` liên tục.
+- **Khối lượng lớn nhất nhóm:** thứ tự ưu tiên khi thiếu thời gian: client Linux (VH-04, VH-05, VH-07) → web admin (VH-06, VH-08) → Windows (VH-09, có thể chuyển Vũ) → GUI (VH-10, demo bằng CLI cũng được).
+- **API của Trí chưa xong:** dựng trang với dữ liệu giả theo `docs/admin-api.md` (mock trong TanStack Query), nối API thật sau.
+- **Route vòng (UDP chui vào tunnel):** luôn thêm route /32 tới server trước khi đổi default route.
 
 ## 5. Quy tắc cho AI (khi Vĩnh dùng)
 - Đọc `CONVENTIONS.md` và file này trước mỗi phiên. Chỉ sửa trong phạm vi ở đầu file.
-- Mọi thay đổi route/DNS/firewall phải có hàm khôi phục tương ứng và được gọi trong `defer`/xử lý tín hiệu.
-- Không lưu khóa riêng ra log hay file tạm. Không thêm thư viện ngoài danh sách (Wails đã được duyệt).
-- Đổi `tun.Device` → báo Vũ và Trí trước.
-- Cuối mỗi việc tóm tắt: đã làm, chạy thế nào trên Linux/Windows, còn tồn đọng.
+- Mọi thay đổi route/DNS phải có hàm khôi phục, gọi trong `defer`/xử lý tín hiệu.
+- Frontend: chỉ dùng thư viện trong D14; TypeScript strict, không `any` khi tránh được.
+- Không lưu khóa riêng ra log hay file tạm. Đổi `tun.Device` → báo Vũ và Trí trước.
 
 ## 6. Prompt mở đầu
 > Đọc CONVENTIONS.md và PLAN_VINH.md. Làm **VH-02**: `internal/tun` cho Linux theo interface `tun.Device`, dựa trên `golang.zx2c4.com/wireguard/tun`. Test trong network namespace, `t.Skip` khi không có quyền. Xong thì dừng, tóm tắt và chờ duyệt.

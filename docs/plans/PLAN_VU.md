@@ -2,11 +2,11 @@
 
 > Cho **Vũ** và AI hỗ trợ (Claude Code). Đọc kèm `CONVENTIONS.md` (nguồn sự thật về quy ước, định dạng gói, interface).
 > **Phạm vi:** `internal/protocol`, `internal/server`, `internal/config`, `cmd/veilnet-server`, `test/e2e`, tài liệu kiến trúc, quản lý repo/CI, báo cáo tổng.
-> **Không sửa:** `internal/crypto` (Việt), `internal/tun` + `internal/client` (Vĩnh), `internal/ipam` + `internal/netcfg` + `deploy/` (Trí), `internal/store` + `internal/admin` + `web/` (Cường). Cần đổi gì ở đó thì mở issue hoặc nhắn chủ package.
+> **Không sửa:** `internal/crypto` (Việt), `internal/tun` + `internal/client` + `web/` (Vĩnh), `internal/ipam` + `internal/netcfg` + `internal/store` + `internal/admin` + `deploy/` (Trí). Cường phụ trách kiểm thử, tài liệu, thiết kế UI. Cần đổi gì ở đó thì mở issue hoặc nhắn chủ package.
 
 ## 0. Hợp đồng bạn sở hữu
 - **`docs/protocol.md`** (cùng Việt): định dạng 4 loại gói, TunnelConfig, hằng số thời gian (CONVENTIONS mục 3). Chốt **v1.0 trước Chủ nhật 13/12**, gắn tag `protocol-v1.0`.
-- **`server.Core`** (CONVENTIONS mục 4): `ListSessions`, `Kick`, `DisableDevice`. Cường gọi từ admin API.
+- **`server.Core`** (CONVENTIONS mục 4): `ListSessions`, `Kick`, `DisableDevice`. Trí gọi từ admin API.
 - **Bảng phiên:** hai map, bảo vệ bằng `sync.RWMutex` (hoặc shard nếu benchmark thấy nghẽn):
   - `byIndex map[uint32]*Session` (receiver_idx → phiên) cho gói từ UDP vào.
   - `byIP map[netip.Addr]*Session` (IP ảo → phiên) cho gói từ TUN ra.
@@ -32,9 +32,9 @@ D01 tên/repo · D02 Go một module · D04 UDP/51900/little-endian/MTU 1400 · 
 - **VU-06** `internal/config`: đọc `server.yaml` + env, validate. Chốt protocol v1.0 với Việt, tag `protocol-v1.0`.
 
 **Tuần 2 (14–20/12) — M2 Tunnel mã hóa**
-- **VU-07** Tích hợp handshake: INIT → `Responder.ConsumeInit` → `DeviceStore.GetDeviceByPublicKey` (Cường) → `ipam.Allocate` (Trí) → `CreateResponse` kèm TunnelConfig → tạo phiên. DATA đi qua `Cipher`. Xóa `--insecure-plain`. *Xong khi:* ping qua tunnel mã hóa, Wireshark không đọc được payload.
+- **VU-07** Tích hợp handshake: INIT → `Responder.ConsumeInit` → `DeviceStore.GetDeviceByPublicKey` (Trí) → `ipam.Allocate` (Trí) → `CreateResponse` kèm TunnelConfig → tạo phiên. DATA đi qua `Cipher`. Xóa `--insecure-plain`. *Xong khi:* ping qua tunnel mã hóa, Wireshark không đọc được payload.
 - **VU-08** Định tuyến nhiều client: client-a ↔ client-b qua server; gói ra ngoài 10.8.0.0/24 ghi vào TUN server để NAT; chặn gói có src IP sai. *Xong khi:* 2 client ping nhau, `curl ifconfig.me` trên client ra IP server; test chống giả mạo.
-- **VU-09** Cài `server.Core` + bộ đếm thống kê; ghi `RecordSessionStart/End`. *Xong khi:* Cường gọi `ListSessions` thấy đúng phiên, có test.
+- **VU-09** Cài `server.Core` + bộ đếm thống kê; ghi `RecordSessionStart/End`. *Xong khi:* Trí gọi `ListSessions` thấy đúng phiên, có test.
 
 **Tuần 3 (21–27/12) — M3 Đủ tính năng**
 - **VU-10** Keepalive/timeout: phiên không có gói hợp lệ quá SESSION_TIMEOUT thì hủy, `ipam.Release`, ghi session end. Roaming: gói DATA hợp lệ từ địa chỉ mới → cập nhật endpoint. Giữ khóa cũ trong lúc rekey (phối hợp VI-07). *Xong khi:* đổi Wi-Fi → 4G, tunnel tự chạy lại dưới 20 s.
@@ -43,7 +43,7 @@ D01 tên/repo · D02 Go một module · D04 UDP/51900/little-endian/MTU 1400 · 
 **Tuần 4 (28/12–03/01) — M4 Bảo vệ**
 - **VU-12** E2E tự động trong `test/e2e` (dùng lab netns của Trí): kết nối 2 client, ping chéo, ra Internet, kick, rekey, roaming. Chạy được bằng `make e2e`.
 - **VU-13** Đóng băng tính năng **30/12**, chỉ sửa lỗi; tag `v1.0.0`, build binary Linux/Windows trong GitHub Release.
-- **VU-14** Ghép báo cáo (mỗi người nộp chương của mình trước 31/12), slide, kịch bản demo; tổng duyệt **02/01**; nộp **03/01**.
+- **VU-14** Ghép báo cáo (mỗi người nộp chương của mình trước 31/12), duyệt slide do Cường làm, chốt kịch bản demo cùng Cường; tổng duyệt **02/01**; nộp **03/01**. Nếu Vĩnh chậm Windows client (VH-09) đến 24/12 thì nhận lại phần đó.
 
 ## 3. Phối hợp
 
@@ -52,20 +52,21 @@ D01 tên/repo · D02 Go một module · D04 UDP/51900/little-endian/MTU 1400 · 
 | `tun.Device` Linux | Vĩnh (VH-02) | 10/12 |
 | `crypto` primitives + Responder | Việt (VI-02, VI-05) | 10/12 · 17/12 |
 | `ipam.Allocator` | Trí (TR-03) | 12/12 |
-| `DeviceStore` | Cường (CU-02, CU-05) | 12/12 · 17/12 |
+| `FakeStore` · `DeviceStore` thật | Trí (TR-04, TR-07) | 10/12 · 18/12 |
 | Lab 3 máy + netns | Trí (TR-01) | 06/12 |
 
 | Người khác cần từ bạn | Hạn |
 |---|---|
 | `protocol` encode/decode (Việt, Vĩnh) | 10/12 |
-| `server.Core` (Cường) | 18/12 |
+| `server.Core` (Trí) | 18/12 |
+| Bản chạy được mỗi thứ Bảy để Cường kiểm thử | hằng tuần |
 
 Việc của nhóm trưởng mỗi tuần: duyệt PR trong 24 giờ, kiểm sheet tối thứ Bảy, điều phối họp Chủ nhật, phát hiện người bị chặn và chuyển việc.
 
 ## 4. Rủi ro và dự phòng
 - **Tích hợp dồn cuối tuần:** mỗi package có fake/stub từ tuần 1 (`FakeStore`, `FakeAllocator`, `PlainCipher`) để server chạy được trước khi phần thật xong.
 - **Handshake trễ:** đến 18/12 chưa ổn thì bật phương án D03 (`flynn/noise`), giữ định dạng gói.
-- **Một thành viên chậm:** chuyển việc tùy chọn (cookie, shaper, GUI) xuống cuối danh sách; giữ MVP: tunnel mã hóa + nhiều client + NAT + admin cơ bản.
+- **Một thành viên chậm:** các việc tùy chọn đã bỏ (cookie, giới hạn băng thông, kill-switch); tiếp theo có thể bỏ GUI và demo bằng CLI; giữ MVP: tunnel mã hóa + nhiều client + NAT + admin cơ bản.
 
 ## 5. Quy tắc cho AI (khi Vũ dùng)
 - Đọc `CONVENTIONS.md` và file này trước mỗi phiên. Chỉ sửa package trong phạm vi ở đầu file.
