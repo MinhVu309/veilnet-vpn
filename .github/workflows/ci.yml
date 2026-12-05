@@ -1,25 +1,257 @@
 name: CI
+
 on:
+  # Không lọc paths: check `go` là bắt buộc, PR chỉ sửa docs mà không chạy sẽ bị treo.
   pull_request:
+    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  MODULE: github.com/MinhVu309/veilnet-vpn
+
 jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-go
+
+      - name: gofmt
+        shell: bash
+        run: |
+          bad=$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)
+          if [ -n "$bad" ]; then
+            while IFS= read -r f; do echo "::error file=$f::Chưa gofmt (chạy: make fmt)"; done <<< "$bad"
+            exit 1
+          fi
+
+      - name: go mod tidy
+        run: go mod tidy -diff
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: vet + build module con
+        shell: bash
+        run: |
+          mapfile -t mods < <(find . -mindepth 2 -name go.mod -not -path './web/*' -not -path '*/node_modules/*')
+          if [ "${#mods[@]}" -eq 0 ]; then
+            echo "Không có module con."
+            exit 0
+          fi
+          for m in "${mods[@]}"; do
+            dir=$(dirname "$m")
+            echo "::group::$dir"
+            (cd "$dir" && go vet ./... && go build ./...)
+            echo "::endgroup::"
+          done
+
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15
+
+  test:
+    name: test (${{ matrix.go }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        go: [go.mod, stable]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: go test
+        shell: bash
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./... | tee test.log
+
+      - name: Tóm tắt coverage
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "### Coverage (Go: ${{ matrix.go }})"
+            echo
+            echo "| Package | Coverage |"
+            echo "|---|---|"
+            awk -F'\t' '
+              /coverage: / {
+                pkg = $1; gsub(/^[ \t]+|[ \t]+$/, "", pkg)
+                if (pkg == "" || pkg == "ok" || pkg == "FAIL" || pkg == "?") pkg = $2
+                gsub(/^[ \t]+|[ \t]+$/, "", pkg)
+                cov = "n/a"
+                if (match($0, /coverage: [0-9.]+%/)) cov = substr($0, RSTART + 10, RLENGTH - 10)
+                printf "| `%s` | %s |\n", pkg, cov
+              }' test.log
+            if [ -s coverage.out ]; then
+              echo
+              echo "**Tổng:** $(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}')"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage
+        if: ${{ !cancelled() && matrix.go == 'go.mod' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Dòng experimental lỗi không làm đỏ CI (Windows chờ VH-09).
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server-linux-amd64
+            goos: linux
+            goarch: amd64
+            pkg: ./cmd/veilnet-server
+            out: veilnet-server
+            experimental: false
+          - name: client-linux-amd64
+            goos: linux
+            goarch: amd64
+            pkg: ./cmd/veilnet
+            out: veilnet
+            experimental: false
+          - name: client-windows-amd64
+            goos: windows
+            goarch: amd64
+            pkg: ./cmd/veilnet
+            out: veilnet.exe
+            experimental: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-go
+
+      - name: Build
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          PKG: ${{ matrix.pkg }}
+          OUT: ${{ matrix.out }}
+        run: |
+          version=$(git describe --tags --always --dirty)
+          echo "Version: $version"
+          go build -trimpath \
+            -ldflags "-s -w -X ${MODULE}/internal/config.Version=${version}" \
+            -o "dist/${OUT}" "$PKG"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.out }}
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # hashFiles không dùng được ở `if` cấp job nên detect bằng bước riêng.
+      - name: Kiểm tra web/admin
+        id: detect
+        shell: bash
+        run: |
+          if [ -f web/admin/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ Chưa có \`web/admin/package.json\`, bỏ qua job web." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup Node
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/admin/package-lock.json
+
+      - name: npm ci
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: web/admin
+        run: npm ci
+
+      - name: Lint
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: web/admin
+        run: npm run lint --if-present
+
+      - name: Build
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: web/admin
+        run: npm run build
+
+      - name: Upload web/admin/dist
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-admin-dist
+          path: web/admin/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  # Check bắt buộc của ruleset: tên phải đúng là `go`.
   go:
+    name: go
+    needs: [lint, test, build, web]
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.23"
-      - name: gofmt
-        run: test -z "$(gofmt -l .)"
-      - name: vet
-        run: go vet ./...
-      - name: build
-        run: go build ./...
-      - name: test
-        run: go test -race -cover ./...
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: latest
+      - name: Tổng hợp kết quả
+        shell: bash
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          ok=1
+          {
+            echo "### Kết quả CI"
+            echo
+            echo "| Job | Kết quả |"
+            echo "|---|---|"
+            for pair in "lint:$LINT" "test:$TEST" "build:$BUILD" "web:$WEB"; do
+              name=${pair%%:*}; res=${pair#*:}
+              [ "$res" = success ] && icon="✅" || icon="❌"
+              echo "| $name | $icon $res |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          for r in "$LINT" "$TEST" "$BUILD" "$WEB"; do
+            [ "$r" = success ] || ok=0
+          done
+          [ "$ok" = 1 ] || { echo "::error::Có job không thành công"; exit 1; }
