@@ -39,3 +39,6 @@ Tiến độ và phân công: Google Sheet của nhóm (tab Công việc).
 | `make test` | `go test -race -cover ./...` |
 | `make lint` | gofmt, go vet, golangci-lint |
 | `make fmt` | Định dạng code |
+| `make cover` | Test kèm coverage từng package |
+| `make vuln` | Quét lỗ hổng thư viện (govulncheck) |
+| `make ci` | Chạy lint, test, build như CI trước khi mở PR |
