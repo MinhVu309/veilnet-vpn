@@ -31,18 +31,17 @@ updates:
       actions-minor-patch:
         update-types: [minor, patch]
 
-  # Bỏ chú thích khi web/admin có package.json (hiện chưa có trên main).
-  # - package-ecosystem: npm
-  #   directory: "/web/admin"
-  #   schedule:
-  #     interval: weekly
-  #     day: monday
-  #     time: "03:00"
-  #     timezone: Asia/Ho_Chi_Minh
-  #   open-pull-requests-limit: 5
-  #   labels: [dependencies]
-  #   commit-message:
-  #     prefix: "chore(deps)"
-  #   groups:
-  #     npm-minor-patch:
-  #       update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: "/web/admin"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "03:00"
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
