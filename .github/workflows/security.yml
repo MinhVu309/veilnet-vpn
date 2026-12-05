@@ -1,0 +1,133 @@
+name: Security
+
+on:
+  schedule:
+    # 20:00 UTC = 03:00 giờ Việt Nam, hằng ngày.
+    - cron: "0 20 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "web/admin/package*.json"
+      - ".github/workflows/security.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "web/admin/package*.json"
+      - ".github/workflows/security.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: stable
+
+      - name: Cài govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Quét lỗ hổng
+        shell: bash
+        run: govulncheck ./... | tee govulncheck.log
+
+      - name: Tóm tắt
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "### govulncheck"
+            echo
+            echo '```'
+            cat govulncheck.log 2>/dev/null || echo "(không có kết quả)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dependency-review:
+    name: dependency-review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
+  npm-audit:
+    name: npm-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Kiểm tra package-lock.json
+        id: detect
+        shell: bash
+        run: |
+          if [ -f web/admin/package-lock.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ Chưa có \`web/admin/package-lock.json\`, bỏ qua npm audit." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup Node
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: npm audit
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: web/admin
+        run: npm audit --audit-level=high --omit=dev
+
+  security-checks-complete:
+    name: security-checks-complete
+    needs: [govulncheck, dependency-review, npm-audit]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tổng hợp kết quả
+        shell: bash
+        env:
+          VULN: ${{ needs.govulncheck.result }}
+          DEPREV: ${{ needs.dependency-review.result }}
+          NPM: ${{ needs.npm-audit.result }}
+        run: |
+          ok=1
+          {
+            echo "### Kết quả security"
+            echo
+            echo "| Job | Kết quả |"
+            echo "|---|---|"
+            echo "| govulncheck | $VULN |"
+            echo "| dependency-review | $DEPREV |"
+            echo "| npm-audit | $NPM |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$VULN" = success ] || ok=0
+          # dependency-review chỉ chạy trên PR nên được phép skipped.
+          [ "$DEPREV" = success ] || [ "$DEPREV" = skipped ] || ok=0
+          [ "$NPM" = success ] || ok=0
+          [ "$ok" = 1 ] || { echo "::error::Có kiểm tra bảo mật không đạt"; exit 1; }

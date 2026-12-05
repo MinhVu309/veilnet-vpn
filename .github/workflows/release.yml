@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    # Chỉ tag phiên bản vX.Y.Z[-hậu-tố]; không khớp tag như protocol-v1.0.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: stable
+
+      # Build web admin trước để Go build (nếu embed) có sẵn dist.
+      - name: Kiểm tra web/admin
+        id: detect
+        shell: bash
+        run: |
+          if [ -f web/admin/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node
+        if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/admin/package-lock.json
+
+      - name: Build web admin
+        if: steps.detect.outputs.exists == 'true'
+        working-directory: web/admin
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build và đóng gói
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="veilnet-${TAG}-${GOOS}-${GOARCH}"
+          stage="stage/${name}"
+          ext=""
+          [ "$GOOS" = windows ] && ext=".exe"
+          ldflags="-s -w -X github.com/MinhVu309/veilnet-vpn/internal/config.Version=${TAG}"
+          mkdir -p "$stage" dist
+
+          go build -trimpath -ldflags "$ldflags" -o "${stage}/veilnet${ext}" ./cmd/veilnet
+          cp veilnet.example.yaml README.md "$stage/"
+
+          if [ "$GOOS" = linux ]; then
+            go build -trimpath -ldflags "$ldflags" -o "${stage}/veilnet-server" ./cmd/veilnet-server
+            cp server.example.yaml "$stage/"
+            tar -C stage -czf "dist/${name}.tar.gz" "$name"
+          else
+            (cd stage && zip -qr "../dist/${name}.zip" "$name")
+          fi
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Tạo SHA256SUMS.txt
+        shell: bash
+        run: |
+          (cd dist && sha256sum -- *.tar.gz *.zip > ../SHA256SUMS.txt)
+          mv SHA256SUMS.txt dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Tạo GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=(--generate-notes --verify-tag)
+          case "$TAG" in
+            *-*) flags+=(--prerelease) ;;
+          esac
+          gh release create "$TAG" dist/* "${flags[@]}"
