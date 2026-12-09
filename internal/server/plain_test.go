@@ -115,7 +115,10 @@ func start(t *testing.T) *harness {
 		cancel()
 		_ = client.Close()
 		select {
-		case <-h.done:
+		case err := <-h.done:
+			if err != nil {
+				t.Errorf("Run trả lỗi khi dừng: %v", err)
+			}
 		case <-time.After(2 * time.Second):
 			t.Error("Run không dừng sau khi hủy context")
 		}
