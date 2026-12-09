@@ -1,4 +1,3 @@
-// Package ipam: Cấp phát IP ảo (ipam.Allocator). Chủ: Trí.
-//
-// Xem CONVENTIONS.md và docs/plans/ trước khi sửa.
+// Package ipam manages virtual IPv4 address allocation for VeilNet VPN clients.
+// Owner: Tri.
 package ipam
