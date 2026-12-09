@@ -212,6 +212,8 @@ func TestPlainPingRoundTrip(t *testing.T) {
 			}
 		}
 	}
+	// Bộ đếm tăng sau khi gói đã được gửi/ghi, nên chờ goroutine của server cập nhật xong.
+	waitFor(t, func() bool { st := h.srv.Stats(); return st.TxPackets == 3 && st.RxPackets == 1 })
 	st := h.srv.Stats()
 	if st.RxPackets != 1 || st.TxPackets != 3 || st.RxBytes != uint64(len(req)) {
 		t.Fatalf("stats = %+v", st)
