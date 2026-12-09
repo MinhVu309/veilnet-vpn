@@ -361,6 +361,28 @@ func TestReplayWindow(t *testing.T) {
 	if err := boundary.Check(2047); err != nil {
 		t.Fatalf("Check rejected newest accepted boundary neighbor: %v", err)
 	}
+
+	for _, test := range []struct {
+		name  string
+		delta uint64
+	}{
+		{name: "shift 63", delta: 63},
+		{name: "shift 64", delta: 64},
+		{name: "shift 65", delta: 65},
+		{name: "shift 2047", delta: 2047},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var window ReplayWindow
+			window.Mark(0)
+			window.Mark(test.delta)
+			if err := window.Check(0); err != ErrReplay {
+				t.Fatalf("Check shifted counter 0 = %v, want ErrReplay", err)
+			}
+			if err := window.Check(test.delta - 1); err != nil {
+				t.Fatalf("Check unseen counter %d = %v, want accepted", test.delta-1, err)
+			}
+		})
+	}
 }
 
 func TestDataCipherCounterReplayAndTamper(t *testing.T) {
@@ -453,25 +475,40 @@ func BenchmarkDataCipher1400(b *testing.B) {
 }
 
 func BenchmarkOpen1400(b *testing.B) {
-	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	keys := SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}
+	sender := NewCipher(keys)
+	receiver := NewCipher(keys)
 	packet := make([]byte, 1400)
-	counter, ciphertext, err := cipher.Seal(nil, packet)
-	if err != nil {
-		b.Fatal(err)
+	const batchSize = 256
+	buffers := make([][]byte, batchSize)
+	counters := make([]uint64, batchSize)
+	for i := range buffers {
+		buffers[i] = make([]byte, 0, len(packet)+16)
 	}
-
 	dst := make([]byte, 0, len(packet))
 	b.ReportAllocs()
 	b.SetBytes(int64(len(packet)))
 	b.ResetTimer()
-	state := cipher.(*dataCipher)
-	for i := 0; i < b.N; i++ {
-		state.mu.Lock()
-		state.replay = ReplayWindow{}
-		state.mu.Unlock()
-		if _, err := cipher.Open(dst[:0], counter, ciphertext); err != nil {
-			b.Fatal(err)
+	for completed := 0; completed < b.N; {
+		batchCount := min(batchSize, b.N-completed)
+		b.StopTimer()
+		for i := 0; i < batchCount; i++ {
+			counter, ciphertext, err := sender.Seal(buffers[i][:0], packet)
+			if err != nil {
+				b.Fatal(err)
+			}
+			counters[i] = counter
+			buffers[i] = ciphertext
 		}
+		b.StartTimer()
+		for i := 0; i < batchCount; i++ {
+			opened, err := receiver.Open(dst[:0], counters[i], buffers[i])
+			if err != nil {
+				b.Fatal(err)
+			}
+			dst = opened
+		}
+		completed += batchCount
 	}
 }
 
