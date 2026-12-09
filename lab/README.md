@@ -1,0 +1,20 @@
+# VeilNet VPN 3-Node Lab
+
+Simulated 3-node network (`server`, `client-a`, `client-b`) behind NAT using Linux `netns`.
+
+## 1. Topology
+- `server`: `203.0.113.10/24` (gw `203.0.113.1`), UDP `51900`, VPN `10.8.0.0/24`
+- `client-a`: `192.168.101.2/24` (gw `192.168.101.1`, behind NAT)
+- `client-b`: `192.168.102.2/24` (gw `192.168.102.1`, behind NAT)
+
+## 2. Usage (netns)
+1. Install tools: `sudo apt update && sudo apt install -y iproute2 nftables iptables iputils-ping tcpdump`
+2. Start lab (idempotent): `sudo ./lab/netns-up.sh`
+3. Test ping: `sudo ip netns exec client-a ping -c 2 203.0.113.10` and `sudo ip netns exec client-a ping -c 2 192.168.102.2`
+4. Open node shell: `sudo ip netns exec server bash` (or `client-a`, `client-b`)
+5. Teardown lab: `sudo ./lab/netns-down.sh`
+
+## 3. VM Demo Setup (VirtualBox / VMware)
+1. Create 3 Ubuntu 24.04 VMs: `veilnet-server`, `veilnet-client-a`, `veilnet-client-b`.
+2. `veilnet-server`: Adapter 1 = NAT, Adapter 2 = Internal Network `veilnet-wan` (`203.0.113.10/24`).
+3. `veilnet-client-a` & `client-b`: Adapter 1 = Internal Network `veilnet-wan` (`203.0.113.21/24` and `203.0.113.22/24`).
