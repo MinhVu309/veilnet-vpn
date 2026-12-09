@@ -160,14 +160,40 @@ func TestReplayWindow(t *testing.T) {
 		})
 	}
 
-	for _, counter := range []uint64{2999, 2998, 952, 953} {
-		if err := replay.Check(counter); err != nil {
-			continue
-		}
-		replay.Mark(counter)
+	reverse := []struct {
+		name    string
+		counter uint64
+		wantErr bool
+	}{
+		{name: "reverse 2999", counter: 2999},
+		{name: "reverse 2998", counter: 2998},
+		{name: "reverse 952", counter: 952, wantErr: true},
+		{name: "reverse 953", counter: 953},
+		{name: "reverse 2999 duplicate", counter: 2999, wantErr: true},
 	}
-	if err := replay.Check(2999); err == nil {
-		t.Fatal("Check accepted counter already seen after reverse-order packets")
+	for _, test := range reverse {
+		t.Run(test.name, func(t *testing.T) {
+			err := replay.Check(test.counter)
+			if test.wantErr && err == nil {
+				t.Fatal("Check accepted replayed reverse-order counter")
+			}
+			if !test.wantErr && err != nil {
+				t.Fatalf("Check rejected reverse-order counter: %v", err)
+			}
+			if err == nil {
+				replay.Mark(test.counter)
+			}
+		})
+	}
+
+	var marked ReplayWindow
+	marked.Mark(0)
+	marked.Mark(100)
+	if err := marked.Check(0); err != ErrReplay {
+		t.Fatalf("Check mark 0 after mark 100 = %v, want ErrReplay", err)
+	}
+	if err := marked.Check(99); err != nil {
+		t.Fatalf("Check mark 99 = %v, want accepted", err)
 	}
 
 	var boundary ReplayWindow
@@ -236,17 +262,53 @@ func TestDataCipherKeyExpired(t *testing.T) {
 	if _, err := cipher.Open(nil, RejectAfterMessages, nil); err != ErrKeyExpired {
 		t.Fatalf("Open expired error = %v, want ErrKeyExpired", err)
 	}
+
+	configured := NewCipherWithConfig(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}, CipherConfig{
+		RekeyAfterMessages:  10,
+		RejectAfterMessages: 20,
+	}).(*dataCipher)
+	if configured.rekeyAfter != 10 {
+		t.Fatalf("rekey threshold = %d, want 10", configured.rekeyAfter)
+	}
+	if configured.rejectAfter != 20 {
+		t.Fatalf("reject threshold = %d, want 20", configured.rejectAfter)
+	}
 }
 
 func BenchmarkDataCipher1400(b *testing.B) {
 	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
 	packet := make([]byte, 1400)
 
+	dst := make([]byte, 0, len(packet)+16)
 	b.ReportAllocs()
 	b.SetBytes(int64(len(packet)))
 	for i := 0; i < b.N; i++ {
-		_, _, err := cipher.Seal(nil, packet)
+		_, out, err := cipher.Seal(dst[:0], packet)
 		if err != nil {
+			b.Fatal(err)
+		}
+		dst = out
+	}
+}
+
+func BenchmarkOpen1400(b *testing.B) {
+	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	packet := make([]byte, 1400)
+	counter, ciphertext, err := cipher.Seal(nil, packet)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	dst := make([]byte, 0, len(packet))
+	b.ReportAllocs()
+	b.SetBytes(int64(len(packet)))
+	b.ResetTimer()
+	state := cipher.(*dataCipher)
+	for i := 0; i < b.N; i++ {
+		state.mu.Lock()
+		state.replay = ReplayWindow{}
+		state.mu.Unlock()
+		if _, err := cipher.Open(dst[:0], counter, ciphertext); err != nil {
 			b.Fatal(err)
 		}
 	}

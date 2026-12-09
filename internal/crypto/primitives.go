@@ -80,17 +80,15 @@ func (w *ReplayWindow) Mark(counter uint64) {
 		}
 
 		var shifted [replayWindowSize / 64]uint64
-		for oldPosition := 0; oldPosition < replayWindowSize; oldPosition++ {
-			oldWord := oldPosition / 64
-			oldBit := uint(oldPosition % 64)
-			if w.bitmap[oldWord]&(uint64(1)<<oldBit) == 0 {
-				continue
-			}
-			newPosition := oldPosition + int(delta)
-			if newPosition < replayWindowSize {
-				newWord := newPosition / 64
-				newBit := uint(newPosition % 64)
-				shifted[newWord] |= uint64(1) << newBit
+		wordShift := int(delta / 64)
+		bitShift := uint(delta % 64)
+		for oldWord, word := range w.bitmap {
+			newWord := oldWord + wordShift
+			if newWord < len(shifted) {
+				shifted[newWord] |= word << bitShift
+				if bitShift != 0 && newWord+1 < len(shifted) {
+					shifted[newWord+1] |= word >> (64 - bitShift)
+				}
 			}
 		}
 		w.bitmap = shifted
