@@ -4,33 +4,105 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/curve25519"
 )
 
-// RFC 7748 Section 6.1: X25519 test vector.
+// RFC 7748 Sections 5.2 and 6.1: X25519 test vectors.
 func TestX25519RFC7748(t *testing.T) {
-	alicePrivate, err := hex.DecodeString("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bobPublic, err := hex.DecodeString("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Run("Alice Bob shared secret", func(t *testing.T) {
+		alicePrivate, err := hex.DecodeString("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		alicePublic, err := hex.DecodeString("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bobPrivate, err := hex.DecodeString("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bobPublic, err := hex.DecodeString("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	got, err := curve25519.X25519(alicePrivate, bobPublic)
+		for name, gotKey := range map[string][32]byte{
+			"Alice": mustPublicKey(t, alicePrivate),
+			"Bob":   mustPublicKey(t, bobPrivate),
+		} {
+			wantKey := alicePublic
+			if name == "Bob" {
+				wantKey = bobPublic
+			}
+			if !bytes.Equal(gotKey[:], wantKey) {
+				t.Fatalf("%s public key mismatch: got %x, want %x", name, gotKey, wantKey)
+			}
+		}
+
+		aliceShared, err := curve25519.X25519(alicePrivate, bobPublic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bobShared, err := curve25519.X25519(bobPrivate, alicePublic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantShared, err := hex.DecodeString("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(aliceShared, wantShared) || !bytes.Equal(bobShared, wantShared) {
+			t.Fatalf("X25519 shared secret mismatch: alice=%x bob=%x want=%x", aliceShared, bobShared, wantShared)
+		}
+	})
+
+	for _, test := range []struct {
+		name       string
+		iterations int
+		want       string
+	}{
+		{name: "iteration 1", iterations: 1, want: "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"},
+		{name: "iteration 1000", iterations: 1000, want: "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			k, err := hex.DecodeString("0900000000000000000000000000000000000000000000000000000000000000")
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := append([]byte(nil), k...)
+			for i := 0; i < test.iterations; i++ {
+				oldK := append([]byte(nil), k...)
+				k, err = curve25519.X25519(k, u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				u = oldK
+			}
+			want, err := hex.DecodeString(test.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(k, want) {
+				t.Fatalf("X25519 iterated result = %x, want %x", k, want)
+			}
+		})
+	}
+}
+
+func mustPublicKey(t *testing.T, privateHex []byte) [32]byte {
+	t.Helper()
+	derived, err := curve25519.X25519(privateHex, curve25519.Basepoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := hex.DecodeString("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("X25519 mismatch: got %x, want %x", got, want)
-	}
+	var public [32]byte
+	copy(public[:], derived)
+	return public
 }
 
 // RFC 8439 Section 2.8.2: AEAD_CHACHA20_POLY1305 test vector.
@@ -52,12 +124,12 @@ func TestChaCha20Poly1305RFC8439(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantTag, err := hex.DecodeString("1ae10b594f09e26a7e902ecbd0600691")
+	wantCiphertext, err := hex.DecodeString("d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116" + "1ae10b594f09e26a7e902ecbd0600691")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(ciphertext[len(ciphertext)-16:], wantTag) {
-		t.Fatalf("tag mismatch: got %x, want %x", ciphertext[len(ciphertext)-16:], wantTag)
+	if !bytes.Equal(ciphertext, wantCiphertext) {
+		t.Fatalf("ChaCha20-Poly1305 ciphertext mismatch:\n got  %x\n want %x", ciphertext, wantCiphertext)
 	}
 
 	opened, err := Open(key, nonce, aad, ciphertext)
@@ -74,7 +146,7 @@ func TestChaCha20Poly1305RFC8439(t *testing.T) {
 	}
 }
 
-// RFC 5869 test case 1: IKM, salt and info are fixed vectors.
+// RFC 5869 test cases 1-3: fixed HKDF-SHA256 vectors.
 func TestHKDFSHA256RFC5869(t *testing.T) {
 	ikm := bytes.Repeat([]byte{0x0b}, 22)
 	salt, err := hex.DecodeString("000102030405060708090a0b0c")
@@ -100,6 +172,74 @@ func TestHKDFSHA256RFC5869(t *testing.T) {
 	}
 }
 
+func TestHKDFSHA256RFC5869TC2TC3(t *testing.T) {
+	tests := []struct {
+		name   string
+		ikm    string
+		salt   string
+		info   string
+		length int
+		want   string
+	}{
+		{name: "TC3", ikm: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", salt: "", info: "", length: 42, want: "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"},
+	}
+
+	t.Run("TC2", func(t *testing.T) {
+		ikm := make([]byte, 80)
+		salt := make([]byte, 80)
+		info := make([]byte, 80)
+		for i := 0; i < 80; i++ {
+			ikm[i] = byte(i)
+			salt[i] = 0x60 + byte(i)
+			info[i] = 0xb0 + byte(i)
+		}
+		got, err := DeriveKey(ikm, salt, info, 82)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := hex.DecodeString("b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("HKDF TC2 output mismatch: got %x, want %x", got, want)
+		}
+	})
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ikm, err := hex.DecodeString(test.ikm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var salt, info []byte
+			if test.salt != "" {
+				salt, err = hex.DecodeString(test.salt)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.info != "" {
+				info, err = hex.DecodeString(test.info)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := DeriveKey(ikm, salt, info, test.length)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := hex.DecodeString(test.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("HKDF output mismatch: got %x, want %x", got, want)
+			}
+		})
+	}
+}
+
 func TestGenerateAndParseKey(t *testing.T) {
 	pair, err := GenerateKeyPair()
 	if err != nil {
@@ -107,12 +247,29 @@ func TestGenerateAndParseKey(t *testing.T) {
 	}
 
 	encoded := EncodeKey(pair.Public)
+	if len(encoded) != 44 {
+		t.Fatalf("padded base64 key length = %d, want 44", len(encoded))
+	}
 	decoded, err := ParseKey(encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if decoded != pair.Public {
 		t.Fatal("parsed public key differs from original")
+	}
+
+	raw := base64.RawStdEncoding.EncodeToString(pair.Public[:])
+	decoded, err = ParseKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded != pair.Public {
+		t.Fatal("parsed unpadded public key differs from original")
+	}
+
+	lowOrderPublic := [32]byte{}
+	if _, err := X25519SharedSecret(pair.Private, lowOrderPublic); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("X25519SharedSecret low-order peer error = %v, want ErrInvalidKey", err)
 	}
 
 	public, err := PublicKeyFromPrivate(pair.Private)
@@ -252,6 +409,23 @@ func TestDataCipherCounterReplayAndTamper(t *testing.T) {
 	}
 }
 
+func TestSessionAndCipherZero(t *testing.T) {
+	keys := SessionKeys{Send: [32]byte{1}, Recv: [32]byte{2}}
+	keys.Zero()
+	if keys.Send != ([32]byte{}) || keys.Recv != ([32]byte{}) {
+		t.Fatal("SessionKeys.Zero did not clear keys")
+	}
+
+	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{2}})
+	cipher.Zero()
+	if _, _, err := cipher.Seal(nil, []byte("packet")); err != ErrKeyExpired {
+		t.Fatalf("Seal after Zero error = %v, want ErrKeyExpired", err)
+	}
+	if _, err := cipher.Open(nil, 0, []byte("ciphertext")); err != ErrKeyExpired {
+		t.Fatalf("Open after Zero error = %v, want ErrKeyExpired", err)
+	}
+}
+
 func TestDataCipherKeyExpired(t *testing.T) {
 	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}).(*dataCipher)
 	cipher.sendCounter = RejectAfterMessages
@@ -314,16 +488,47 @@ func BenchmarkOpen1400(b *testing.B) {
 	}
 }
 
+func TestCipherConcurrentSealOpen(t *testing.T) {
+	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	var wait sync.WaitGroup
+	errorsFound := make(chan error, 64)
+
+	for i := 0; i < 64; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			counter, ciphertext, err := cipher.Seal(nil, []byte("packet"))
+			if err != nil {
+				errorsFound <- err
+				return
+			}
+			plaintext, err := cipher.Open(nil, counter, ciphertext)
+			if err != nil {
+				errorsFound <- err
+				return
+			}
+			if !bytes.Equal(plaintext, []byte("packet")) {
+				errorsFound <- ErrDecrypt
+			}
+		}()
+	}
+	wait.Wait()
+	close(errorsFound)
+	for err := range errorsFound {
+		t.Errorf("concurrent Seal/Open failed: %v", err)
+	}
+}
+
 func TestPrimitiveErrorCases(t *testing.T) {
 	var key [32]byte
 	if _, err := DeriveKey([]byte("ikm"), nil, nil, 0); err == nil {
 		t.Fatal("DeriveKey accepted zero length")
 	}
-	if _, err := Seal(key, make([]byte, 11), nil, nil); err == nil {
-		t.Fatal("Seal accepted invalid nonce length")
+	if _, err := Seal(key, make([]byte, 11), nil, nil); !errors.Is(err, ErrInvalidNonce) {
+		t.Fatalf("Seal invalid nonce error = %v, want ErrInvalidNonce", err)
 	}
-	if _, err := Open(key, make([]byte, 11), nil, nil); err == nil {
-		t.Fatal("Open accepted invalid nonce length")
+	if _, err := Open(key, make([]byte, 11), nil, nil); !errors.Is(err, ErrInvalidNonce) {
+		t.Fatalf("Open invalid nonce error = %v, want ErrInvalidNonce", err)
 	}
 	if _, err := Open(key, make([]byte, 12), nil, []byte("tampered")); err == nil {
 		t.Fatal("Open accepted invalid ciphertext")
