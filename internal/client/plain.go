@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,13 +10,14 @@ import (
 	"net/netip"
 	"os"
 
+	"github.com/MinhVu309/veilnet-vpn/internal/protocol"
 	"github.com/MinhVu309/veilnet-vpn/internal/tun"
 	"gopkg.in/yaml.v3"
 )
 
-// RunPlain starts the one-client Linux lab tunnel. Each UDP payload is one IP packet.
+// RunPlain starts the one-client Linux lab tunnel. Each UDP datagram carries one protocol DATA frame.
 func RunPlain(ctx context.Context, path string) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- local operator selects the configuration with -c.
 	if err != nil {
 		return err
 	}
@@ -49,29 +51,8 @@ func RunPlain(ctx context.Context, path string) error {
 // bridge owns both endpoints. Closing them wakes both blocked reads on shutdown.
 func bridge(ctx context.Context, dev, conn io.ReadWriteCloser, mtu int) error {
 	results := make(chan error, 2)
-	copyPackets := func(dst io.Writer, src io.Reader) {
-		buf := make([]byte, mtu+1)
-		for {
-			n, err := src.Read(buf)
-			if err != nil {
-				results <- err
-				return
-			}
-			if n == 0 || n > mtu {
-				continue
-			}
-			written, err := dst.Write(buf[:n])
-			if err == nil && written != n {
-				err = io.ErrShortWrite
-			}
-			if err != nil {
-				results <- err
-				return
-			}
-		}
-	}
-	go copyPackets(conn, dev)
-	go copyPackets(dev, conn)
+	go func() { results <- sendPackets(conn, dev, mtu) }()
+	go func() { results <- receivePackets(dev, conn, mtu) }()
 	pending := 2
 	var first error
 	select {
@@ -82,7 +63,57 @@ func bridge(ctx context.Context, dev, conn io.ReadWriteCloser, mtu int) error {
 	_ = conn.Close()
 	_ = dev.Close()
 	for i := 0; i < pending; i++ {
-		<-results
+		<-results //nolint:errcheck // Remaining workers report shutdown after both endpoints close.
 	}
 	return first
+}
+
+func sendPackets(dst io.Writer, src io.Reader, mtu int) error {
+	payload := make([]byte, mtu+protocol.TagLen)
+	frame := make([]byte, 0, mtu+protocol.MaxDataOverhead)
+	for counter := uint64(0); ; counter++ {
+		n, err := src.Read(payload[:mtu])
+		if err != nil {
+			return err
+		}
+		clear(payload[n : n+protocol.TagLen])
+		msg := protocol.Data{Counter: counter, Ciphertext: payload[:n+protocol.TagLen]}
+		if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil {
+			return err
+		}
+	}
+}
+
+func receivePackets(dst io.Writer, src io.Reader, mtu int) error {
+	buf := make([]byte, mtu+protocol.MaxDataOverhead+1)
+	var zeroTag [protocol.TagLen]byte
+	for {
+		n, err := src.Read(buf)
+		if err != nil {
+			return err
+		}
+		if n == len(buf) {
+			continue
+		}
+		msg, err := protocol.Decode(buf[:n])
+		data, ok := msg.(*protocol.Data)
+		if err != nil || !ok || data.ReceiverIndex != 0 {
+			continue
+		}
+		end := len(data.Ciphertext) - protocol.TagLen
+		if end == 0 || !bytes.Equal(data.Ciphertext[end:], zeroTag[:]) {
+			continue
+		}
+		if err := writePacket(dst, data.Ciphertext[:end]); err != nil {
+			return err
+		}
+	}
+}
+
+func writePacket(dst io.Writer, packet []byte) error {
+	n, err := dst.Write(packet)
+	if err == nil && n != len(packet) {
+		return io.ErrShortWrite
+	}
+	return err
 }
