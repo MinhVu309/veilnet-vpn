@@ -8,7 +8,8 @@ File này là nguồn sự thật về gói tin và handshake. Muốn đổi: m�
 - Vận chuyển: **UDP**, cổng mặc định **51900** (D04). Một datagram UDP chứa đúng một gói VeilNet.
 - Số nguyên: **little-endian**. Địa chỉ IPv4 (trong TunnelConfig): 4 byte theo thứ tự mạng, ví dụ `10.8.0.2` = `0a 08 00 02`.
 - Mọi gói bắt đầu bằng 4 byte: `type (1) | reserved (3, phải = 0)`.
-- Khóa: X25519 32 byte, ghi trong file cấu hình dạng base64.
+- Khóa: X25519 32 byte, ghi trong file cấu hình dạng base64 theo RFC 4648.
+- Đầu vào khóa chấp nhận base64 có padding hoặc không padding; đầu ra dùng base64 có padding (`=`/`==`).
 - Mã nguồn tương ứng: `internal/protocol` (bố cục byte), `internal/crypto` (mã hóa, mac, replay).
 
 | Type | Tên | Chiều | Độ dài |
@@ -132,5 +133,5 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 
 | Phiên bản | Ngày | Thay đổi |
 |---|---|---|
-| v0.1 | 09/12/2026 | Bản nháp từ CONVENTIONS mục 3: offset từng trường, TunnelConfig, chế độ plaintext tuần 1 |
+| v0.1 | 09/12/2026 | Bản nháp từ CONVENTIONS mục 3: offset từng trường, TunnelConfig, chế độ plaintext tuần 1 và biểu diễn khóa base64 |
 | v1.0 | dự kiến 13/12 | Việt bổ sung chi tiết handshake (VI-04), chốt và gắn tag `protocol-v1.0` |
