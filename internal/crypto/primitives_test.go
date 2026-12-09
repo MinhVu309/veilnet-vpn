@@ -409,43 +409,30 @@ func TestDataCipherCounterReplayAndTamper(t *testing.T) {
 	}
 }
 
-func TestSessionAndCipherZero(t *testing.T) {
+func TestSessionKeysZero(t *testing.T) {
 	keys := SessionKeys{Send: [32]byte{1}, Recv: [32]byte{2}}
 	keys.Zero()
 	if keys.Send != ([32]byte{}) || keys.Recv != ([32]byte{}) {
 		t.Fatal("SessionKeys.Zero did not clear keys")
 	}
-
-	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{2}})
-	cipher.Zero()
-	if _, _, err := cipher.Seal(nil, []byte("packet")); err != ErrKeyExpired {
-		t.Fatalf("Seal after Zero error = %v, want ErrKeyExpired", err)
-	}
-	if _, err := cipher.Open(nil, 0, []byte("ciphertext")); err != ErrKeyExpired {
-		t.Fatalf("Open after Zero error = %v, want ErrKeyExpired", err)
-	}
 }
 
-func TestDataCipherKeyExpired(t *testing.T) {
+func TestDataCipherCounterDoesNotWrap(t *testing.T) {
 	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}).(*dataCipher)
-	cipher.sendCounter = RejectAfterMessages
+	cipher.sendCounter = ^uint64(0) - 1
 
-	if _, _, err := cipher.Seal(nil, []byte("packet")); err != ErrKeyExpired {
-		t.Fatalf("Seal expired error = %v, want ErrKeyExpired", err)
+	counter, _, err := cipher.Seal(nil, []byte("last packet"))
+	if err != nil {
+		t.Fatalf("Seal at max-1 counter failed: %v", err)
 	}
-	if _, err := cipher.Open(nil, RejectAfterMessages, nil); err != ErrKeyExpired {
-		t.Fatalf("Open expired error = %v, want ErrKeyExpired", err)
+	if counter != ^uint64(0)-1 {
+		t.Fatalf("last counter = %d, want max-1", counter)
 	}
-
-	configured := NewCipherWithConfig(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}, CipherConfig{
-		RekeyAfterMessages:  10,
-		RejectAfterMessages: 20,
-	}).(*dataCipher)
-	if configured.rekeyAfter != 10 {
-		t.Fatalf("rekey threshold = %d, want 10", configured.rekeyAfter)
+	if _, _, err := cipher.Seal(nil, []byte("wrapped packet")); err != ErrKeyExpired {
+		t.Fatalf("Seal at max counter error = %v, want ErrKeyExpired", err)
 	}
-	if configured.rejectAfter != 20 {
-		t.Fatalf("reject threshold = %d, want 20", configured.rejectAfter)
+	if _, err := cipher.Open(nil, ^uint64(0), nil); err != ErrKeyExpired {
+		t.Fatalf("Open at max counter error = %v, want ErrKeyExpired", err)
 	}
 }
 

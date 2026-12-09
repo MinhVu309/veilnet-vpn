@@ -4,30 +4,17 @@ import (
 	stdcipher "crypto/cipher"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// ErrKeyExpired báo khóa phiên đã hết hạn hoặc đã bị xóa.
+// ErrKeyExpired báo counter phiên đã chạm giới hạn và không thể tăng thêm.
 var ErrKeyExpired = errors.New("key expired")
 
-const (
-	// RekeyAfterMessages is the point at which a peer should start a new handshake.
-	RekeyAfterMessages uint64 = 1 << 20
-	// RejectAfterMessages is the point after which an old session key is rejected.
-	RejectAfterMessages uint64 = 1 << 21
-)
-
-// CipherConfig sets DATA rekey and expiry thresholds for a session.
-// Zero values use RekeyAfterMessages and RejectAfterMessages.
-type CipherConfig struct {
-	RekeyAfterMessages  uint64
-	RejectAfterMessages uint64
-}
-
-// SessionKeys contains the directional keys of a DATA session.
+// SessionKeys chứa khóa DATA theo hai chiều và thời điểm tạo phiên.
 type SessionKeys struct {
 	Send      [32]byte
 	Recv      [32]byte
@@ -45,11 +32,10 @@ func (k *SessionKeys) Zero() {
 	k.CreatedAt = time.Time{}
 }
 
-// Cipher encrypts and authenticates DATA packets for one session.
+// Cipher mã hóa, xác thực và chống phát lại gói DATA của một phiên.
 type Cipher interface {
 	Seal(dst, plaintext []byte) (counter uint64, out []byte, err error)
 	Open(dst []byte, counter uint64, ciphertext []byte) ([]byte, error)
-	Zero()
 }
 
 type dataCipher struct {
@@ -60,37 +46,23 @@ type dataCipher struct {
 	replay      ReplayWindow
 	sendAEAD    stdcipher.AEAD
 	recvAEAD    stdcipher.AEAD
-	rejectAfter uint64
-	rekeyAfter  uint64
-	zeroed      bool
 }
 
-// NewCipher creates a DATA cipher for a set of session keys.
+// NewCipher tạo cipher DATA cho một bộ khóa phiên.
 func NewCipher(keys SessionKeys) Cipher {
-	return NewCipherWithConfig(keys, CipherConfig{})
-}
-
-// NewCipherWithConfig creates a DATA cipher with configurable session thresholds.
-func NewCipherWithConfig(keys SessionKeys, config CipherConfig) Cipher {
-	if config.RekeyAfterMessages == 0 {
-		config.RekeyAfterMessages = RekeyAfterMessages
+	sendAEAD, err := chacha20poly1305.New(keys.Send[:])
+	if err != nil {
+		panic(fmt.Errorf("tạo AEAD gửi từ khóa 32 byte: %w", err))
 	}
-	if config.RejectAfterMessages == 0 {
-		config.RejectAfterMessages = RejectAfterMessages
+	recvAEAD, err := chacha20poly1305.New(keys.Recv[:])
+	if err != nil {
+		panic(fmt.Errorf("tạo AEAD nhận từ khóa 32 byte: %w", err))
 	}
-	if config.RejectAfterMessages <= config.RekeyAfterMessages {
-		config.RejectAfterMessages = config.RekeyAfterMessages + 1
-	}
-
-	sendAEAD, _ := chacha20poly1305.New(keys.Send[:])
-	recvAEAD, _ := chacha20poly1305.New(keys.Recv[:])
 	return &dataCipher{
-		sendKey:     keys.Send,
-		recvKey:     keys.Recv,
-		sendAEAD:    sendAEAD,
-		recvAEAD:    recvAEAD,
-		rejectAfter: config.RejectAfterMessages,
-		rekeyAfter:  config.RekeyAfterMessages,
+		sendKey:  keys.Send,
+		recvKey:  keys.Recv,
+		sendAEAD: sendAEAD,
+		recvAEAD: recvAEAD,
 	}
 }
 
@@ -104,10 +76,7 @@ func (c *dataCipher) Seal(dst, plaintext []byte) (uint64, []byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.zeroed {
-		return 0, nil, ErrKeyExpired
-	}
-	if c.sendCounter >= c.rejectAfter {
+	if c.sendCounter == ^uint64(0) {
 		return 0, nil, ErrKeyExpired
 	}
 
@@ -122,10 +91,7 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.zeroed {
-		return nil, ErrKeyExpired
-	}
-	if counter >= c.rejectAfter {
+	if counter == ^uint64(0) {
 		return nil, ErrKeyExpired
 	}
 	if err := c.replay.Check(counter); err != nil {
@@ -140,20 +106,4 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 
 	c.replay.Mark(counter)
 	return plaintext, nil
-}
-
-// Zero xóa trạng thái khóa và counter của phiên DATA khỏi bộ nhớ.
-func (c *dataCipher) Zero() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	for i := range c.sendKey {
-		c.sendKey[i] = 0
-		c.recvKey[i] = 0
-	}
-	c.sendCounter = 0
-	c.replay = ReplayWindow{}
-	c.sendAEAD = nil
-	c.recvAEAD = nil
-	c.zeroed = true
 }
