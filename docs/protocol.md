@@ -1,6 +1,6 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v1.0-rc (VI-04)**. Vũ + Việt chốt **v1.0 trước 13/12** (VI-04, VU-06), gắn tag `protocol-v1.0`.
+Phiên bản: **v1.0** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
@@ -310,5 +310,5 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 | Phiên bản | Ngày | Thay đổi |
 |---|---|---|
 | v0.1 | 09/12/2026 | Bản nháp từ CONVENTIONS mục 3: offset từng trường, TunnelConfig, chế độ plaintext tuần 1 và biểu diễn khóa base64 |
-| v1.0-rc | 10/12/2026 | VI-04: mục 4 viết đầy đủ (hằng số, thứ tự trộn khóa, MAC, khóa phiên, xử lý lỗi, retry, sơ đồ, test vector). Chờ Vũ duyệt |
-| v1.0 | dự kiến 13/12 | Vũ chốt và gắn tag `protocol-v1.0` |
+| v1.0-rc | 10/12/2026 | VI-04: mục 4 viết đầy đủ (hằng số, thứ tự trộn khóa, MAC, khóa phiên, xử lý lỗi, retry, sơ đồ, test vector) |
+| v1.0 | 10/12/2026 | VU-06: chốt nội dung v1.0-rc không đổi gì, gắn tag `protocol-v1.0` |
