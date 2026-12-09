@@ -3,6 +3,7 @@ package crypto
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -15,9 +16,14 @@ import (
 )
 
 var (
+	// ErrInvalidKey báo khóa sai định dạng hoặc peer key không hợp lệ.
 	ErrInvalidKey = errors.New("invalid key")
-	ErrDecrypt    = errors.New("decrypt failed")
-	ErrReplay     = errors.New("replayed packet")
+	// ErrInvalidNonce báo nonce AEAD không đúng 12 byte.
+	ErrInvalidNonce = errors.New("invalid nonce")
+	// ErrDecrypt báo xác thực AEAD hoặc giải mã thất bại.
+	ErrDecrypt = errors.New("decrypt failed")
+	// ErrReplay báo counter DATA trùng hoặc quá cũ.
+	ErrReplay = errors.New("replayed packet")
 )
 
 const replayWindowSize = 2048
@@ -128,11 +134,14 @@ func GenerateKeyPair() (KeyPair, error) {
 	return result, nil
 }
 
-// ParseKey decodes a 32-byte key from base64.
+// ParseKey giải mã khóa 32 byte từ base64 có padding hoặc không padding.
 func ParseKey(encoded string) ([32]byte, error) {
 	var key [32]byte
 
-	decoded, err := base64.RawStdEncoding.DecodeString(encoded)
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(encoded)
+	}
 	if err != nil {
 		return key, fmt.Errorf("%w: invalid base64", ErrInvalidKey)
 	}
@@ -144,6 +153,21 @@ func ParseKey(encoded string) ([32]byte, error) {
 	return key, nil
 }
 
+// X25519SharedSecret derives a shared secret and rejects low-order peer keys.
+func X25519SharedSecret(private, peerPublic [32]byte) ([32]byte, error) {
+	var secret [32]byte
+	derived, err := curve25519.X25519(private[:], peerPublic[:])
+	if err != nil {
+		return secret, fmt.Errorf("%w: low-order or invalid peer key", ErrInvalidKey)
+	}
+	var zero [32]byte
+	if bytesEqualConstantTime(derived, zero[:]) {
+		return secret, fmt.Errorf("%w: low-order peer key", ErrInvalidKey)
+	}
+	copy(secret[:], derived)
+	return secret, nil
+}
+
 // PublicKeyFromPrivate derives the X25519 public key for a private key.
 func PublicKeyFromPrivate(private [32]byte) ([32]byte, error) {
 	var public [32]byte
@@ -151,13 +175,24 @@ func PublicKeyFromPrivate(private [32]byte) ([32]byte, error) {
 	if err != nil {
 		return public, fmt.Errorf("derive public key: %w", err)
 	}
+	var zero [32]byte
+	if bytesEqualConstantTime(derived, zero[:]) {
+		return public, fmt.Errorf("%w: low-order public key", ErrInvalidKey)
+	}
 	copy(public[:], derived)
 	return public, nil
 }
 
-// EncodeKey encodes a 32-byte key with unpadded base64.
+// EncodeKey mã hóa khóa 32 byte bằng base64 có padding.
 func EncodeKey(key [32]byte) string {
-	return base64.RawStdEncoding.EncodeToString(key[:])
+	return base64.StdEncoding.EncodeToString(key[:])
+}
+
+func bytesEqualConstantTime(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return subtle.ConstantTimeCompare(a, b) == 1
 }
 
 // DeriveKey applies HKDF-SHA256 to input key material.
@@ -181,7 +216,7 @@ func Seal(key [32]byte, nonce, additionalData, plaintext []byte) ([]byte, error)
 		return nil, fmt.Errorf("create AEAD: %w", err)
 	}
 	if len(nonce) != aead.NonceSize() {
-		return nil, fmt.Errorf("seal: invalid nonce length")
+		return nil, fmt.Errorf("%w: seal nonce length %d", ErrInvalidNonce, len(nonce))
 	}
 	return aead.Seal(nil, nonce, plaintext, additionalData), nil
 }
@@ -193,12 +228,12 @@ func Open(key [32]byte, nonce, additionalData, ciphertext []byte) ([]byte, error
 		return nil, fmt.Errorf("create AEAD: %w", err)
 	}
 	if len(nonce) != aead.NonceSize() {
-		return nil, fmt.Errorf("%w: invalid nonce length", ErrDecrypt)
+		return nil, fmt.Errorf("%w: open nonce length %d", ErrInvalidNonce, len(nonce))
 	}
 
 	plaintext, err := aead.Open(nil, nonce, ciphertext, additionalData)
 	if err != nil {
-		return nil, fmt.Errorf("%w", ErrDecrypt)
+		return nil, ErrDecrypt
 	}
 	return plaintext, nil
 }

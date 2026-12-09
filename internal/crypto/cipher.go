@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
+// ErrKeyExpired báo khóa phiên đã hết hạn hoặc đã bị xóa.
 var ErrKeyExpired = errors.New("key expired")
 
 const (
@@ -33,10 +34,22 @@ type SessionKeys struct {
 	CreatedAt time.Time
 }
 
+// Zero xóa khóa gửi và nhận khỏi bộ nhớ tiến trình.
+func (k *SessionKeys) Zero() {
+	for i := range k.Send {
+		k.Send[i] = 0
+	}
+	for i := range k.Recv {
+		k.Recv[i] = 0
+	}
+	k.CreatedAt = time.Time{}
+}
+
 // Cipher encrypts and authenticates DATA packets for one session.
 type Cipher interface {
 	Seal(dst, plaintext []byte) (counter uint64, out []byte, err error)
 	Open(dst []byte, counter uint64, ciphertext []byte) ([]byte, error)
+	Zero()
 }
 
 type dataCipher struct {
@@ -49,6 +62,7 @@ type dataCipher struct {
 	recvAEAD    stdcipher.AEAD
 	rejectAfter uint64
 	rekeyAfter  uint64
+	zeroed      bool
 }
 
 // NewCipher creates a DATA cipher for a set of session keys.
@@ -90,6 +104,9 @@ func (c *dataCipher) Seal(dst, plaintext []byte) (uint64, []byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.zeroed {
+		return 0, nil, ErrKeyExpired
+	}
 	if c.sendCounter >= c.rejectAfter {
 		return 0, nil, ErrKeyExpired
 	}
@@ -105,6 +122,9 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if c.zeroed {
+		return nil, ErrKeyExpired
+	}
 	if counter >= c.rejectAfter {
 		return nil, ErrKeyExpired
 	}
@@ -120,4 +140,20 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 
 	c.replay.Mark(counter)
 	return plaintext, nil
+}
+
+// Zero xóa trạng thái khóa và counter của phiên DATA khỏi bộ nhớ.
+func (c *dataCipher) Zero() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for i := range c.sendKey {
+		c.sendKey[i] = 0
+		c.recvKey[i] = 0
+	}
+	c.sendCounter = 0
+	c.replay = ReplayWindow{}
+	c.sendAEAD = nil
+	c.recvAEAD = nil
+	c.zeroed = true
 }

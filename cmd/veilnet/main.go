@@ -17,7 +17,6 @@ import (
 	veilnetcrypto "github.com/MinhVu309/veilnet-vpn/internal/crypto"
 )
 
-<<<<<<< HEAD
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		fmt.Println("veilnet", config.Version)
@@ -73,41 +72,6 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-=======
-func main() {
-	if len(os.Args) < 2 {
-		fmt.Println("veilnet", config.Version)
-		fmt.Println("usage: veilnet genkey|pubkey [private-key]")
-		return
-	}
-
-	switch os.Args[1] {
-	case "genkey":
-		pair, err := veilnetcrypto.GenerateKeyPair()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "genkey: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Print(veilnetcrypto.EncodeKey(pair.Private))
-	case "pubkey":
-		if len(os.Args) < 3 {
-			fmt.Fprintln(os.Stderr, "usage: veilnet pubkey <private-key-base64>")
-			os.Exit(1)
-		}
-		private, err := veilnetcrypto.ParseKey(strings.TrimSpace(os.Args[2]))
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "pubkey: %v\n", err)
-			os.Exit(1)
-		}
-		public, err := veilnetcrypto.PublicKeyFromPrivate(private)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "pubkey: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Print(veilnetcrypto.EncodeKey(public))
-	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
->>>>>>> e2d7ec4 (feat(veilnet): add genkey and pubkey commands)
 		os.Exit(1)
 	}
 }
