@@ -88,13 +88,12 @@ func (w *ReplayWindow) Mark(counter uint64) {
 		var shifted [replayWindowSize / 64]uint64
 		wordShift := int(delta / 64)
 		bitShift := uint(delta % 64)
-		for oldWord, word := range w.bitmap {
-			newWord := oldWord + wordShift
-			if newWord < len(shifted) {
-				shifted[newWord] |= word << bitShift
-				if bitShift != 0 && newWord+1 < len(shifted) {
-					shifted[newWord+1] |= word >> (64 - bitShift)
-				}
+		copy(shifted[wordShift:], w.bitmap[:len(w.bitmap)-wordShift])
+		if bitShift != 0 {
+			var carry uint64
+			for i, word := range shifted {
+				shifted[i] = word<<bitShift | carry
+				carry = word >> (64 - bitShift)
 			}
 		}
 		w.bitmap = shifted
@@ -104,7 +103,10 @@ func (w *ReplayWindow) Mark(counter uint64) {
 
 	distance := w.highest - counter
 	if distance < replayWindowSize {
-		word := distance / 64
+		word := int(distance / 64)
+		if word >= len(w.bitmap) {
+			return
+		}
 		bit := uint(distance % 64)
 		w.bitmap[word] |= uint64(1) << bit
 	}
