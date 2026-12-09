@@ -224,11 +224,13 @@ func (t *Table) Expire(now time.Time, timeout time.Duration) []*Session {
 			delete(t.byIndex, s.next.LocalIndex)
 			s.next = nil
 		}
+		// Khóa cũ giữ lại sau rekey để nhận gói đến trễ; im lặng quá hạn thì
+		// bỏ. TODO(VI-07): thêm giới hạn REJECT_AFTER_TIME theo CreatedAt.
+		if stale(s.previous) {
+			delete(t.byIndex, s.previous.LocalIndex)
+			s.previous = nil
+		}
 		if stale(s.current) {
-			if s.previous != nil {
-				delete(t.byIndex, s.previous.LocalIndex)
-				s.previous = nil
-			}
 			delete(t.byIndex, s.current.LocalIndex)
 			s.current = nil
 		}

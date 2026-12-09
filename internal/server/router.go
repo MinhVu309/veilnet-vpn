@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/MinhVu309/veilnet-vpn/internal/crypto"
 	"github.com/MinhVu309/veilnet-vpn/internal/protocol"
@@ -63,7 +62,6 @@ type Router struct {
 	network  netip.Prefix
 	serverIP netip.Addr
 	log      *slog.Logger
-	now      func() time.Time
 
 	pool    sync.Pool
 	dropped atomic.Uint64
@@ -82,7 +80,7 @@ func NewRouter(conn net.PacketConn, dev tun.Device, mgr *Manager, hs Handshaker,
 	r := &Router{
 		conn: conn, dev: dev, mgr: mgr, hs: hs,
 		network: network, serverIP: network.Addr().Next(),
-		log: log, now: time.Now,
+		log: log,
 	}
 	r.pool.New = func() any { b := make([]byte, bufSize); return &b }
 	mgr.SetCloseHook(r.sendDisconnect)
@@ -102,7 +100,7 @@ func (r *Router) Run(ctx context.Context) error {
 		errOnce  sync.Once
 		firstErr error
 	)
-	loops := []func(context.Context) error{r.udpLoop, r.tunLoop}
+	loops := []func(context.Context) error{r.udpLoop, r.tunLoop, r.mgr.RunExpiry}
 	for _, loop := range loops {
 		wg.Add(1)
 		go func() {
@@ -185,7 +183,7 @@ func (r *Router) handleInit(ctx context.Context, m *protocol.HandshakeInit, from
 	if err != nil {
 		return fmt.Errorf("INIT: %w", err)
 	}
-	kp, err := r.mgr.Table.InstallNext(res.DeviceID, res.VirtualIP, res.PeerIndex, c, r.now())
+	kp, err := r.mgr.Table.InstallNext(res.DeviceID, res.VirtualIP, res.PeerIndex, c, r.mgr.now())
 	if err != nil {
 		return fmt.Errorf("INIT: %w", err)
 	}
@@ -213,7 +211,7 @@ func (r *Router) handleData(m *protocol.Data, from netip.AddrPort) error {
 		return fmt.Errorf("DATA từ %s: %w", s.DeviceID, err)
 	}
 	// Gói đã xác thực: xác nhận khóa next và học endpoint (roaming).
-	if r.mgr.Table.Confirm(kp, from, r.now()) {
+	if r.mgr.Table.Confirm(kp, from, r.mgr.now()) {
 		r.mgr.Confirmed(s)
 	}
 	switch {

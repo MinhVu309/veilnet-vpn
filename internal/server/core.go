@@ -29,16 +29,26 @@ type Core interface {
 	DisableDevice(deviceID string) error // hủy phiên + từ chối handshake sau đó
 }
 
+// DefaultSessionTimeout là SESSION_TIMEOUT mặc định (docs/protocol.md mục 5).
+const DefaultSessionTimeout = 60 * time.Second
+
 // recordTimeout giới hạn thời gian một lần ghi lịch sử phiên vào store.
 const recordTimeout = 2 * time.Second
 
 // Manager giữ bảng phiên, cài Core và ghi lịch sử phiên. Alloc và Recorder có
 // thể nil (khi chưa có ipam/store thật); khi đó bỏ qua bước tương ứng.
 type Manager struct {
-	Table    *Table
+	Table *Table
+	// SessionTimeout: keypair không nhận gói hợp lệ nào lâu hơn thì bị hủy.
+	// Đặt trước khi chạy; <= 0 thì tắt vòng quét.
+	SessionTimeout time.Duration
+	// ExpiryInterval là chu kỳ quét; 0 = SessionTimeout/4 (tối thiểu 1 s).
+	ExpiryInterval time.Duration
+
 	alloc    Allocator
 	recorder SessionRecorder
 	log      *slog.Logger
+	now      func() time.Time
 
 	mu       sync.RWMutex
 	disabled map[string]struct{}
@@ -55,11 +65,13 @@ func NewManager(alloc Allocator, recorder SessionRecorder, log *slog.Logger) *Ma
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Manager{
-		Table:    NewTable(),
-		alloc:    alloc,
-		recorder: recorder,
-		log:      log,
-		disabled: make(map[string]struct{}),
+		Table:          NewTable(),
+		SessionTimeout: DefaultSessionTimeout,
+		now:            time.Now,
+		alloc:          alloc,
+		recorder:       recorder,
+		log:            log,
+		disabled:       make(map[string]struct{}),
 	}
 }
 
@@ -157,6 +169,30 @@ func (m *Manager) Expire(now time.Time, timeout time.Duration) int {
 		m.finish(s, ReasonTimeout)
 	}
 	return len(gone)
+}
+
+// RunExpiry quét định kỳ và hủy phiên quá SessionTimeout (VU-10) tới khi ctx
+// bị hủy. Luôn trả nil.
+func (m *Manager) RunExpiry(ctx context.Context) error {
+	timeout := m.SessionTimeout
+	if timeout <= 0 {
+		<-ctx.Done()
+		return nil
+	}
+	every := m.ExpiryInterval
+	if every <= 0 {
+		every = max(timeout/4, time.Second)
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			m.Expire(m.now(), timeout)
+		}
+	}
 }
 
 // Shutdown hủy mọi phiên khi server dừng.
