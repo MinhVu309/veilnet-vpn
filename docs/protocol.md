@@ -1,12 +1,13 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v0.1 (bản nháp, VU-03)**. Vũ + Việt chốt **v1.0 trước 13/12** (VI-04, VU-06), gắn tag `protocol-v1.0`.
+Phiên bản: **v1.0-rc (VI-04)**. Vũ + Việt chốt **v1.0 trước 13/12** (VI-04, VU-06), gắn tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
 
 - Vận chuyển: **UDP**, cổng mặc định **51900** (D04). Một datagram UDP chứa đúng một gói VeilNet.
 - Số nguyên: **little-endian**. Địa chỉ IPv4 (trong TunnelConfig): 4 byte theo thứ tự mạng, ví dụ `10.8.0.2` = `0a 08 00 02`.
+- Ngoại lệ duy nhất: TAI64N trong INIT (mục 4.2) là **big-endian** để so sánh được bằng so sánh chuỗi byte.
 - Mọi gói bắt đầu bằng 4 byte: `type (1) | reserved (3, phải = 0)`.
 - Khóa: X25519 32 byte, ghi trong file cấu hình dạng base64 theo RFC 4648.
 - Đầu vào khóa chấp nhận base64 có padding hoặc không padding; đầu ra dùng base64 có padding (`=`/`==`).
@@ -141,7 +142,9 @@ h   = MixHash(h0, S_pub)        // pre-message: client biết S trước khi g�
 
 **RESP (client nhận):** làm lại bước 2–4 với `DH(e, e'_pub)` và `DH(c, e'_pub)`, giải `enc_config`, kiểm `TunnelConfig.Validate`.
 
-TAI64N (12 byte) = `uint64 BE (2^62 + giây Unix)` ‖ `uint32 BE (nano giây)`. Dạng big-endian nên so sánh bằng so sánh chuỗi byte.
+TAI64N (12 byte) = `uint64 BE (2^62 + giây Unix)` ‖ `uint32 BE (nano giây)`. Dạng big-endian nên so sánh bằng so sánh chuỗi byte. Nhãn dùng `2^62` chứ không cộng thêm 10 như `wireguard-go`: nhất quán nội bộ VeilNet nhưng không phải TAI64N chuẩn.
+
+Ghi chú: `ad` của mỗi AEAD là `h` **trước** khi `MixHash` ciphertext của chính AEAD đó. Chỉ số phiên được trộn vào `h` ngay đầu (trước `e`), khác Noise chuẩn nhưng vô hại vì `h` nằm trong `ad`. Ở RESP, hai chỉ số được trộn bằng **một** `MixHash` trên 8 byte `le32(sender_idx') ‖ le32(receiver_idx)`.
 
 ### 4.3 MAC
 
@@ -171,7 +174,16 @@ k_r2i = okm[32:64]   // server → client
 
 Sau đó `NewCipher(SessionKeys)` cho DATA (mục 2.4): counter bắt đầu 0 ở **mỗi** phiên và mỗi chiều. Khóa tạm `e`, `e'`, mọi `k1..k3`, `ck`: ghi đè 0 ngay sau khi dùng xong.
 
-Xác nhận phiên: RESP chứng minh server giữ `S` (cần `S` để vào được `k1`). Client chứng minh đã nhận RESP bằng gói DATA đầu tiên. Server có thể cấp IP và tạo phiên ngay khi gửi RESP, nhưng hủy nếu không nhận DATA hợp lệ nào trong SESSION_TIMEOUT.
+HKDF ở bước này dùng `salt = ck`, IKM rỗng (0 byte), `info` rỗng.
+
+**Xác nhận khóa (kiểu WireGuard).** RESP chứng minh server giữ `S` (cần `S` để vào được `k1`); client chứng minh đã nhận RESP bằng gói DATA đầu tiên. Vì vậy:
+
+- Mỗi thiết bị có tối đa **một** phiên `current`, **một** `previous`, **một** `next`. Phiên mới tạo từ INIT là `next`.
+- Server **không** `Seal` bằng khóa `next`, **không** đổi `byIP` và endpoint của thiết bị cho tới khi nhận DATA hợp lệ đầu tiên giải được bằng khóa `next`. Khi đó `next` → `current`, `current` cũ → `previous` (`previous` cũ bị hủy).
+- Endpoint của thiết bị chỉ cập nhật từ gói DATA đã xác thực, **không bao giờ** lấy từ IP nguồn của INIT.
+- Client gửi keepalive (DATA rỗng) ngay sau khi nhận RESP để xác nhận khóa.
+- `next` không nhận được DATA hợp lệ trong SESSION_TIMEOUT thì bị hủy (IP chỉ thu hồi nếu thiết bị không còn `current`). INIT hợp lệ mới thay `next` đang chờ.
+- Lý do: nếu rekey mà RESP bị mất, server `Seal` bằng khóa client chưa có thì rơi gói, trái tiêu chí "mất 0 gói" của VI-07. Ở lần kết nối đầu (chưa có `current`) server cũng chưa gửi gì cho client trước khi nhận DATA đầu.
 
 ### 4.5 Xử lý ở server (thứ tự cố định, rẻ trước đắt sau)
 
@@ -181,19 +193,27 @@ Xác nhận phiên: RESP chứng minh server giữ `S` (cần `S` để vào đ�
 4. DH `(S, e)`, giải `enc_static`; sai → bỏ.
 5. Tra thiết bị theo `c_pub`: không có hoặc `enabled = false` → bỏ.
 6. DH `(S, c_pub)`, giải `enc_timestamp`; sai → bỏ.
-7. `timestamp` phải **lớn hơn** `lastTS` đã lưu của thiết bị; không → bỏ. Chỉ lưu `lastTS` mới sau khi bước 6 thành công.
-8. Cấp IP, tạo RESP, tạo phiên.
+7. Kiểm `timestamp` rồi ghi `lastTS` bằng **một thao tác nguyên tử theo từng thiết bị** (so sánh rồi ghi, giữ khóa của thiết bị; hai INIT song song không thể cùng qua):
+   - luôn bỏ nếu `timestamp > now + 120 s` (đồng hồ server);
+   - nếu thiết bị đã có `lastTS`: bỏ nếu `timestamp ≤ lastTS`;
+   - nếu chưa có `lastTS` (sau khi server khởi động): bỏ nếu `timestamp < now − 120 s`;
+   - qua hết thì ghi `lastTS = timestamp`.
+8. Cấp IP, tạo RESP, tạo phiên `next` (4.4).
 
-`lastTS` ở v1.0 chỉ giữ trong bộ nhớ. Sau khi server khởi động lại, INIT cũ bị phát lại vẫn được nhận, nhưng kẻ phát lại không có `e` nên không giải được RESP hay DATA; hậu quả chỉ là tốn một IP đến hết SESSION_TIMEOUT. Ghi vào báo cáo bảo mật (VI-09).
+**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `Responder` lấy giá trị qua `PeerLookup` và thực hiện bước 7 qua thao tác nguyên tử của bảng này; chữ ký cụ thể (ví dụ hàm so sánh-rồi-ghi trả `bool`) do VI-05 và VU-07 chốt.
+
+**Rủi ro của `lastTS` chỉ trong bộ nhớ.** Mất `lastTS` khi server khởi động lại (cùng cách WireGuard) thì INIT cũ bị phát lại vẫn được nhận. Kẻ phát lại không có `e` nên không giải được RESP hay DATA, nhưng vẫn có thể: (1) tạo `next` rồi chờ; tuy `next` chưa đổi endpoint nhờ quy tắc 4.4, nó vẫn chiếm IP; (2) nếu INIT bắt được mang timestamp tương lai thì đẩy `lastTS` lên cao khiến client thật bị khóa ngoài; (3) phát lại hàng loạt gây tốn DH và làm bẩn lịch sử phiên (`RecordSessionStart`).
+
+**Giảm thiểu ở v1.0:** cửa sổ ±120 s ở bước 7 (chặn timestamp tương lai xa luôn; chặn timestamp quá cũ khi chưa có `lastTS`) và quy tắc `next` ở 4.4 (endpoint chỉ đổi theo DATA đã xác thực). Hệ quả: server và client **cần đồng bộ giờ (NTP)**; client lệch quá 120 s bị từ chối. Phương án đầy đủ là lưu `lastTS` vào `store`; việc này đổi `DeviceStore` nên để sau và cần Trí đồng ý. Ghi vào báo cáo bảo mật (VI-09).
 
 Mọi lỗi trên đều **im lặng**: không phản hồi, chỉ tăng bộ đếm `dropped`. Tên lỗi dự kiến để log ở mức debug (khai báo trong VI-05): `ErrBadMAC`, `ErrUnknownPeer`, `ErrPeerDisabled`, `ErrReplayedHandshake`, `ErrDecrypt`, `ErrInvalidKey`. Ngoài ra đã có `ErrReplay` và `ErrKeyExpired` cho DATA.
 
 ### 4.6 Xử lý ở client
 
-- Nhận RESP: kiểm `receiver_idx` trùng một INIT đang chờ, `mac1`, giải `enc_config`, `TunnelConfig.Validate`. Sai bất kỳ điều gì → bỏ, **không** gửi gì lại. Khi thành công, hủy mọi INIT đang chờ khác.
+- Nhận RESP: kiểm `receiver_idx` trùng một INIT đang chờ, `mac1`, giải `enc_config`, `TunnelConfig.Validate`. Sai bất kỳ điều gì → bỏ, **không** gửi gì lại. Khi thành công, hủy mọi INIT đang chờ khác và gửi keepalive ngay để server xác nhận khóa (4.4).
 - **Retry:** không có RESP sau 5 s → gửi INIT **mới** (ephemeral mới, `sender_idx` mới, timestamp mới), tối đa 10 lần rồi báo lỗi kết nối. Không gửi lại nguyên INIT cũ, vì nếu server đã xử lý còn RESP bị mất thì INIT trùng timestamp sẽ bị từ chối ở bước 7.
-- Đồng hồ client phải chạy tiến; nếu bị chỉnh lùi, INIT bị từ chối cho tới khi vượt `lastTS`.
-- **Rekey:** cùng luồng, `sender_idx` mới; giữ khóa cũ cho gói đang bay cho tới khi khóa mới nhận được DATA. Ngưỡng rekey và reject (thời gian, số gói) **thuộc VI-07**; các giá trị ở mục 5 là mặc định tham khảo, chưa phải đặc tả.
+- Đồng hồ client phải chạy tiến và lệch tối đa ±120 s so với server (NTP); nếu bị chỉnh lùi, INIT bị từ chối cho tới khi vượt `lastTS`.
+- **Rekey:** cùng luồng, `sender_idx` mới; client vẫn dùng khóa `current` để gửi cho tới khi nhận RESP, rồi chuyển sang khóa mới và gửi keepalive; server theo quy tắc `next`/`current`/`previous` ở 4.4. Các ngưỡng rekey và reject ở mục 5 là giá trị mặc định ràng buộc; **cơ chế kích hoạt rekey và xử lý khi hết hạn thuộc VI-07**, muốn đổi giá trị thì sửa mục 5 qua PR như mọi thay đổi giao thức.
 
 ### 4.7 COOKIE_REPLY và chống DoS
 
@@ -205,20 +225,24 @@ COOKIE_REPLY (mục 2.3) và `mac2` **chưa dùng** ở v1.0: không ai gửi g�
 Client                                                    Server
   │ sinh e, sender_idx=a                                     │
   │ ── INIT{a, e, enc(c_pub), enc(TAI64N), mac1} ──────────► │ mac1 → rate limit → giải c_pub
-  │                                                          │ tra thiết bị (enabled) → timestamp > lastTS
+  │                                                          │ tra thiết bị (enabled) → timestamp hợp lệ (lastTS, ±120 s)
   │                                                          │ sinh e', sender_idx'=b, cấp IP
   │ ◄── RESP{b, a, e', enc(TunnelConfig), mac1} ──────────── │
-  │ giải config, dựng khóa phiên                             │ dựng khóa phiên (đảo chiều)
-  │ ── DATA{recv_idx=b, ctr=0, …} ─────────────────────────► │ xác nhận phiên
+  │ giải config, dựng khóa phiên                             │ phiên `next` (chưa Seal, chưa đổi byIP/endpoint)
+  │ ── DATA keepalive{recv_idx=b, ctr=0} ──────────────────► │ DATA hợp lệ đầu tiên: next → current, cập nhật endpoint
   │ ◄───────────────────── DATA{recv_idx=a, …} ───────────── │
   │ (không có RESP sau 5 s: INIT mới, tối đa 10 lần)         │
 ```
 
 ### 4.9 Test vector
 
-Để kiểm VI-05. Khóa riêng chỉ dùng cho vector này, mỗi khóa 32 byte tăng dần từ byte đầu: `c` từ `0x10`, `S` từ `0x20`, `e` từ `0x30`, `e'` từ `0x40`. `sender_idx = 0x11223344`, `sender_idx' = 0x55667788`, thời điểm `2026-12-13T00:00:00Z`, TunnelConfig mẫu ở mục 3. Số liệu (hex):
+Để kiểm VI-05. Khóa riêng chỉ dùng cho vector này (hex, **chưa clamp**; `X25519` tự clamp khi tính): `sender_idx = 0x11223344`, `sender_idx' = 0x55667788`, thời điểm `2026-12-13T00:00:00Z`, TunnelConfig mẫu ở mục 3. Số liệu (hex):
 
 ```
+c        = 101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f
+S        = 202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f
+e        = 303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f
+e'       = 404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f
 c_pub    = d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66
 S_pub    = 358072d6365880d1aeea329adf9121383851ed21a28e3b75e965d0d2cd166254
 e_pub    = 34e42d4af5ef94a07a3a84201b889d4cd1a743cb27b11b6a10438a8feb8e5847
@@ -235,6 +259,10 @@ mac1(INIT)    = 711752ee6e5b2fcfc40eba3856abb690
 k3       = e057346b2b9688028a2829f04d0a47abead43ddb6637323be0f0b3926526b643
 enc_config    = 2fd252296611487e7fed9a868b2b3e793642a49e4cd5db229eda7497e5f7cb51
 mac1(RESP)    = 33500d99e301d239d24a0ce58dcc265b
+ck(sau INIT)  = 4db2696de748e5b88259a97c28058bfbd8241d9e014e5da5dcd401047a301960
+h(sau INIT)   = 3cb5e7b7b36fc5fdaf7b7a17f47e1e155875534bd8ff57682399d497206a23f4
+ck(cuối RESP) = 02ea3f2a786ec49694a8c3591c31b6fcff96c73a9c4599fd131d33436f357ba8
+h(cuối RESP)  = 99a2fcfc86f6bdd45bab4ea5d86ca617f89ebdf3e462d6b67e4544a7550ffe42
 k_i2r    = 179220b06d30f6a9702894a4eaaf5a0d8344ea070d05f4f956390d71b8bcfd03
 k_r2i    = 4686c2626f46ef73b7afd53fe8f9f1eb7ed13a7f0f11c7ba9aad6d54c44e0165
 ```
@@ -247,7 +275,7 @@ RESP đầy đủ (108 byte):
 ```
 02000000887766554433221179a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a2fd252296611487e7fed9a868b2b3e793642a49e4cd5db229eda7497e5f7cb5133500d99e301d239d24a0ce58dcc265b00000000000000000000000000000000
 ```
-DATA đầu tiên client → server (Send = `k_i2r`, `receiver_idx = 0x55667788`, counter 0): header `04000000887766550000000000000000`; keepalive (plaintext rỗng) cho tag `1b413831e517875646c2f86d78ab576f`; plaintext `45 00 00 14` cho ciphertext+tag `2fb5b2e5dcd00d17eb895f239de2dcf2a7e61829`.
+`ck`/`h` "cuối RESP" là giá trị ngay trước bước sinh khóa phiên (4.4). Hai vector DATA dưới đây là **hai trường hợp riêng**, mỗi trường hợp dùng một cipher mới nên cùng counter 0 (Send = `k_i2r`, `receiver_idx = 0x55667788`): header `04000000887766550000000000000000`; keepalive (plaintext rỗng) cho tag `1b413831e517875646c2f86d78ab576f`; plaintext `45 00 00 14` cho ciphertext+tag `2fb5b2e5dcd00d17eb895f239de2dcf2a7e61829`.
 
 Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng `ck`, `h`, khóa phiên). Khi VI-05 xong, đưa thành test trong `internal/crypto`.
 
@@ -260,6 +288,8 @@ Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng
 | REKEY_AFTER_TIME | 120 s | client khởi tạo handshake mới |
 | REKEY_AFTER_MESSAGES | 2^20 gói | như trên, theo số gói (để demo được) |
 | REJECT_AFTER_TIME | 180 s | khóa quá hạn, không dùng nữa |
+| REJECT_AFTER_MESSAGES | 2^64 − 2^13 − 1 gói | hết số gói thì `Seal` trả `ErrKeyExpired`. `Cipher` hiện chặn ở counter `2^64 − 1`; VI-07 đưa về giá trị này |
+| HANDSHAKE_TIMESTAMP_SKEW | 120 s | cửa sổ timestamp INIT quanh đồng hồ server (mục 4.5) |
 | HANDSHAKE_RETRY | 5 s, tối đa 10 lần | client thử lại handshake |
 | REPLAY_WINDOW | 2048 | cửa sổ trượt chống phát lại gói DATA |
 
