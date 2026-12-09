@@ -390,7 +390,10 @@ func TestDataCipherCounterReplayAndTamper(t *testing.T) {
 		Send: [32]byte{1, 2, 3},
 		Recv: [32]byte{1, 2, 3},
 	}
-	cipher := NewCipher(keys)
+	cipher, err := NewCipher(keys)
+	if err != nil {
+		t.Fatal(err)
+	}
 	plaintext := []byte("veilnet data packet")
 
 	counter, encrypted, err := cipher.Seal(nil, plaintext)
@@ -440,7 +443,11 @@ func TestSessionKeysZero(t *testing.T) {
 }
 
 func TestDataCipherCounterDoesNotWrap(t *testing.T) {
-	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}).(*dataCipher)
+	cipherValue, err := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipher := cipherValue.(*dataCipher)
 	cipher.sendCounter = ^uint64(0) - 1
 
 	counter, _, err := cipher.Seal(nil, []byte("last packet"))
@@ -459,7 +466,10 @@ func TestDataCipherCounterDoesNotWrap(t *testing.T) {
 }
 
 func BenchmarkDataCipher1400(b *testing.B) {
-	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	cipher, err := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	if err != nil {
+		b.Fatal(err)
+	}
 	packet := make([]byte, 1400)
 
 	dst := make([]byte, 0, len(packet)+16)
@@ -476,8 +486,14 @@ func BenchmarkDataCipher1400(b *testing.B) {
 
 func BenchmarkOpen1400(b *testing.B) {
 	keys := SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}}
-	sender := NewCipher(keys)
-	receiver := NewCipher(keys)
+	sender, err := NewCipher(keys)
+	if err != nil {
+		b.Fatal(err)
+	}
+	receiver, err := NewCipher(keys)
+	if err != nil {
+		b.Fatal(err)
+	}
 	packet := make([]byte, 1400)
 	const batchSize = 256
 	buffers := make([][]byte, batchSize)
@@ -513,7 +529,10 @@ func BenchmarkOpen1400(b *testing.B) {
 }
 
 func TestCipherConcurrentSealOpen(t *testing.T) {
-	cipher := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	cipher, err := NewCipher(SessionKeys{Send: [32]byte{1}, Recv: [32]byte{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wait sync.WaitGroup
 	errorsFound := make(chan error, 64)
 

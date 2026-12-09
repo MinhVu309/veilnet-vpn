@@ -40,8 +40,6 @@ type Cipher interface {
 
 type dataCipher struct {
 	mu          sync.Mutex
-	sendKey     [32]byte
-	recvKey     [32]byte
 	sendCounter uint64
 	replay      ReplayWindow
 	sendAEAD    stdcipher.AEAD
@@ -49,21 +47,19 @@ type dataCipher struct {
 }
 
 // NewCipher tạo cipher DATA cho một bộ khóa phiên.
-func NewCipher(keys SessionKeys) Cipher {
+func NewCipher(keys SessionKeys) (Cipher, error) {
 	sendAEAD, err := chacha20poly1305.New(keys.Send[:])
 	if err != nil {
-		panic(fmt.Errorf("tạo AEAD gửi từ khóa 32 byte: %w", err))
+		return nil, fmt.Errorf("tạo AEAD gửi: %w", err)
 	}
 	recvAEAD, err := chacha20poly1305.New(keys.Recv[:])
 	if err != nil {
-		panic(fmt.Errorf("tạo AEAD nhận từ khóa 32 byte: %w", err))
+		return nil, fmt.Errorf("tạo AEAD nhận: %w", err)
 	}
 	return &dataCipher{
-		sendKey:  keys.Send,
-		recvKey:  keys.Recv,
 		sendAEAD: sendAEAD,
 		recvAEAD: recvAEAD,
-	}
+	}, nil
 }
 
 func dataNonce(counter uint64) [chacha20poly1305.NonceSize]byte {
