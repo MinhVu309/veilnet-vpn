@@ -28,7 +28,7 @@ var (
 
 const replayWindowSize = 2048
 
-// ReplayWindow tracks accepted DATA counters in a 2048-bit sliding window.
+// ReplayWindow theo dõi counter DATA đã nhận trong cửa sổ trượt 2048 bit.
 type ReplayWindow struct {
 	mu          sync.Mutex
 	highest     uint64
@@ -36,8 +36,8 @@ type ReplayWindow struct {
 	bitmap      [replayWindowSize / 64]uint64
 }
 
-// Check reports whether counter is inside the replay window and not seen yet.
-// It does not update state; call Mark only after the ciphertext verifies.
+// Check kiểm tra counter còn trong cửa sổ và chưa được nhận trước đó.
+// Hàm không cập nhật trạng thái; chỉ gọi Mark sau khi xác thực ciphertext.
 func (w *ReplayWindow) Check(counter uint64) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -62,7 +62,7 @@ func (w *ReplayWindow) Check(counter uint64) error {
 	return nil
 }
 
-// Mark records an authenticated counter without accepting duplicate counters.
+// Mark ghi nhận counter đã xác thực để từ chối các gói lặp.
 func (w *ReplayWindow) Mark(counter uint64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -110,13 +110,13 @@ func (w *ReplayWindow) Mark(counter uint64) {
 	}
 }
 
-// KeyPair contains an X25519 private/public key pair.
+// KeyPair chứa cặp khóa riêng/công khai X25519.
 type KeyPair struct {
 	Private [32]byte
 	Public  [32]byte
 }
 
-// GenerateKeyPair creates a cryptographically random X25519 key pair.
+// GenerateKeyPair tạo cặp khóa X25519 ngẫu nhiên an toàn về mật mã.
 func GenerateKeyPair() (KeyPair, error) {
 	var private [32]byte
 	if _, err := io.ReadFull(rand.Reader, private[:]); err != nil {
@@ -153,7 +153,7 @@ func ParseKey(encoded string) ([32]byte, error) {
 	return key, nil
 }
 
-// X25519SharedSecret derives a shared secret and rejects low-order peer keys.
+// X25519SharedSecret tạo bí mật chung và từ chối khóa peer có bậc thấp.
 func X25519SharedSecret(private, peerPublic [32]byte) ([32]byte, error) {
 	var secret [32]byte
 	derived, err := curve25519.X25519(private[:], peerPublic[:])
@@ -168,7 +168,7 @@ func X25519SharedSecret(private, peerPublic [32]byte) ([32]byte, error) {
 	return secret, nil
 }
 
-// PublicKeyFromPrivate derives the X25519 public key for a private key.
+// PublicKeyFromPrivate suy ra khóa công khai X25519 từ khóa riêng.
 func PublicKeyFromPrivate(private [32]byte) ([32]byte, error) {
 	var public [32]byte
 	derived, err := curve25519.X25519(private[:], curve25519.Basepoint)
@@ -195,7 +195,7 @@ func bytesEqualConstantTime(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(a, b) == 1
 }
 
-// DeriveKey applies HKDF-SHA256 to input key material.
+// DeriveKey dẫn xuất khóa từ key material bằng HKDF-SHA256.
 func DeriveKey(input, salt, info []byte, length int) ([]byte, error) {
 	if length < 1 {
 		return nil, fmt.Errorf("derive key: invalid length %d", length)
@@ -209,7 +209,7 @@ func DeriveKey(input, salt, info []byte, length int) ([]byte, error) {
 	return output, nil
 }
 
-// Seal uses ChaCha20-Poly1305 to authenticate and encrypt plaintext.
+// Seal xác thực và mã hóa plaintext bằng ChaCha20-Poly1305.
 func Seal(key [32]byte, nonce, additionalData, plaintext []byte) ([]byte, error) {
 	aead, err := chacha20poly1305.New(key[:])
 	if err != nil {
@@ -221,7 +221,7 @@ func Seal(key [32]byte, nonce, additionalData, plaintext []byte) ([]byte, error)
 	return aead.Seal(nil, nonce, plaintext, additionalData), nil
 }
 
-// Open uses ChaCha20-Poly1305 to authenticate and decrypt ciphertext.
+// Open xác thực và giải mã ciphertext bằng ChaCha20-Poly1305.
 func Open(key [32]byte, nonce, additionalData, ciphertext []byte) ([]byte, error) {
 	aead, err := chacha20poly1305.New(key[:])
 	if err != nil {
