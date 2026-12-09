@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/MinhVu309/veilnet-vpn/internal/crypto"
 )
 
 // SessionInfo là thông tin một phiên cho admin API (CONVENTIONS mục 4).
@@ -129,6 +131,23 @@ func (m *Manager) EnableDevice(deviceID string) {
 	m.mu.Lock()
 	delete(m.disabled, deviceID)
 	m.mu.Unlock()
+}
+
+// ErrDeviceDisabled: thiết bị đã bị DisableDevice, không được tạo phiên.
+var ErrDeviceDisabled = errors.New("server: thiết bị bị khóa")
+
+// InstallNext tạo keypair next cho thiết bị sau handshake hợp lệ, nhưng từ
+// chối nếu thiết bị bị khóa. Kiểm và tạo diễn ra dưới cùng một khóa đọc, còn
+// DisableDevice đặt cờ dưới khóa ghi rồi mới hủy phiên: nên một handshake chạy
+// song song với DisableDevice hoặc bị từ chối, hoặc tạo phiên trước rồi bị
+// DisableDevice hủy ngay sau đó; không có phiên nào sống sót (VU-11).
+func (m *Manager) InstallNext(deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher) (*Keypair, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, off := m.disabled[deviceID]; off {
+		return nil, ErrDeviceDisabled
+	}
+	return m.Table.InstallNext(deviceID, vip, peerIndex, c, m.now())
 }
 
 // HandshakeAllowed báo thiết bị có được handshake không. Handshaker phải gọi

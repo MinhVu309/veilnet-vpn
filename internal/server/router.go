@@ -173,9 +173,6 @@ func (r *Router) handleInit(ctx context.Context, m *protocol.HandshakeInit, from
 		return fmt.Errorf("INIT: %w", err)
 	}
 	defer res.Keys.Zero()
-	if !r.mgr.HandshakeAllowed(res.DeviceID) {
-		return fmt.Errorf("INIT: thiết bị %s bị khóa", res.DeviceID)
-	}
 	if !r.network.Contains(res.VirtualIP) || res.VirtualIP == r.serverIP {
 		return fmt.Errorf("INIT: IP ảo %s ngoài dải", res.VirtualIP)
 	}
@@ -183,7 +180,7 @@ func (r *Router) handleInit(ctx context.Context, m *protocol.HandshakeInit, from
 	if err != nil {
 		return fmt.Errorf("INIT: %w", err)
 	}
-	kp, err := r.mgr.Table.InstallNext(res.DeviceID, res.VirtualIP, res.PeerIndex, c, r.mgr.now())
+	kp, err := r.mgr.InstallNext(res.DeviceID, res.VirtualIP, res.PeerIndex, c)
 	if err != nil {
 		return fmt.Errorf("INIT: %w", err)
 	}
