@@ -9,34 +9,38 @@ import (
 )
 
 var (
-	// ErrInvalidInput is returned when a device ID, prefix, or static IP is invalid.
+	// ErrInvalidInput được trả về khi mã thiết bị, dải mạng hoặc IP tĩnh không hợp lệ.
 	ErrInvalidInput = errors.New("ipam: invalid input")
-	// ErrConflict is returned when a requested static IP is reserved, in use, or conflicts with an existing lease.
-	ErrConflict = errors.New("ipam: address conflict")
-	// ErrPoolExhausted is returned when no free virtual IP addresses remain in the subnet.
+	// ErrAddressInUse được trả về khi IP tĩnh đang được thiết bị khác sử dụng hoặc thuộc danh sách IP dành riêng.
+	ErrAddressInUse = errors.New("ipam: address already in use")
+	// ErrConflict được trả về khi thiết bị đang giữ một IP khác và yêu cầu đổi sang IP tĩnh mới mà chưa gọi Release.
+	ErrConflict = errors.New("ipam: device already holds a different address")
+	// ErrPoolExhausted được trả về khi dải mạng không còn địa chỉ IP khả dụng.
 	ErrPoolExhausted = errors.New("ipam: address pool exhausted")
 )
 
-// Allocator defines the virtual IP assignment contract used by the VPN server.
+// Allocator định nghĩa hợp đồng cấp phát IP ảo mà server core sử dụng.
 type Allocator interface {
 	Allocate(deviceID string, static netip.Addr) (netip.Addr, error)
 	Release(deviceID string)
 	Lookup(addr netip.Addr) (deviceID string, ok bool)
 }
 
-// Pool is a thread-safe IPv4 CIDR address allocator supporting both static and dynamic leases.
+var _ Allocator = (*Pool)(nil)
+
+// Pool quản lý cấp phát IPv4 CIDR an toàn đồng thời, hỗ trợ cả IP tĩnh và IP động.
 type Pool struct {
 	mu        sync.RWMutex
 	prefix    netip.Prefix
 	firstHost uint32
 	lastHost  uint32
-	cursor    uint32
 	reserved  map[netip.Addr]struct{}
 	byDevice  map[string]netip.Addr
 	byAddr    map[netip.Addr]string
+	lastIP    map[string]netip.Addr
 }
 
-// NewPool initializes an IPv4 address pool from prefix, excluding network/broadcast addresses and any reserved IPs.
+// NewPool khởi tạo bộ cấp phát IPv4 từ dải prefix, tự động chừa địa chỉ mạng, broadcast và host đầu tiên (.1).
 func NewPool(prefix netip.Prefix, reserved ...netip.Addr) (*Pool, error) {
 	if !prefix.IsValid() || !prefix.Addr().Is4() {
 		return nil, fmt.Errorf("%w: IPv4 prefix required", ErrInvalidInput)
@@ -46,37 +50,35 @@ func NewPool(prefix netip.Prefix, reserved ...netip.Addr) (*Pool, error) {
 	if bits > 30 {
 		return nil, fmt.Errorf("%w: prefix /%d has no usable host range", ErrInvalidInput, bits)
 	}
-
 	base := ipv4ToUint32(masked.Addr())
 	hostMask := uint32(1)<<(32-bits) - 1
 	first := base + 1
 	last := (base | hostMask) - 1
 
-	resMap := make(map[netip.Addr]struct{}, len(reserved))
+	resMap := make(map[netip.Addr]struct{}, len(reserved)+1)
+	resMap[uint32ToIPv4(first)] = struct{}{}
 	for _, addr := range reserved {
-		if addr.IsValid() {
-			resMap[addr.Unmap()] = struct{}{}
+		if !addr.IsValid() {
+			continue
 		}
+		unmapped := addr.Unmap()
+		if !unmapped.Is4() || !masked.Contains(unmapped) {
+			return nil, fmt.Errorf("%w: reserved address %s is outside %s", ErrInvalidInput, addr, masked)
+		}
+		resMap[unmapped] = struct{}{}
 	}
-
 	return &Pool{
-		prefix:    masked,
-		firstHost: first,
-		lastHost:  last,
-		cursor:    first,
-		reserved:  resMap,
-		byDevice:  make(map[string]netip.Addr),
-		byAddr:    make(map[netip.Addr]string),
+		prefix: masked, firstHost: first, lastHost: last,
+		reserved: resMap, byDevice: make(map[string]netip.Addr),
+		byAddr: make(map[netip.Addr]string), lastIP: make(map[string]netip.Addr),
 	}, nil
 }
 
-// Allocate assigns a static IP (if static is valid) or the next available dynamic IP to deviceID.
-// Calling Allocate repeatedly for the same deviceID is idempotent when the request matches its current lease.
+// Allocate cấp phát IP tĩnh hoặc động; caller phải gọi Release trước khi đổi sang staticIp mới.
 func (p *Pool) Allocate(deviceID string, static netip.Addr) (netip.Addr, error) {
 	if deviceID == "" {
 		return netip.Addr{}, fmt.Errorf("%w: deviceID is required", ErrInvalidInput)
 	}
-
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -84,54 +86,58 @@ func (p *Pool) Allocate(deviceID string, static netip.Addr) (netip.Addr, error) 
 		if !static.IsValid() || static.Unmap() == existing {
 			return existing, nil
 		}
-		return netip.Addr{}, fmt.Errorf("%w: device %q already holds %s", ErrConflict, deviceID, existing)
+		return netip.Addr{}, fmt.Errorf("%w: device %q already holds %s (release first)", ErrConflict, deviceID, existing)
 	}
-
 	if static.IsValid() {
 		addr := static.Unmap()
 		if !addr.Is4() || !p.prefix.Contains(addr) {
-			return netip.Addr{}, fmt.Errorf("%w: %s is outside %s", ErrInvalidInput, addr, p.prefix)
+			return netip.Addr{}, fmt.Errorf("%w: %s is outside %s", ErrInvalidInput, static, p.prefix)
 		}
 		raw := ipv4ToUint32(addr)
 		if raw < p.firstHost || raw > p.lastHost {
 			return netip.Addr{}, fmt.Errorf("%w: %s is network or broadcast address", ErrInvalidInput, addr)
 		}
 		if _, isRes := p.reserved[addr]; isRes {
-			return netip.Addr{}, fmt.Errorf("%w: %s is reserved", ErrConflict, addr)
+			return netip.Addr{}, fmt.Errorf("%w: %s is reserved", ErrAddressInUse, addr)
 		}
 		if owner, inUse := p.byAddr[addr]; inUse {
-			return netip.Addr{}, fmt.Errorf("%w: %s is already assigned to %q", ErrConflict, addr, owner)
+			return netip.Addr{}, fmt.Errorf("%w: %s is held by %q", ErrAddressInUse, addr, owner)
 		}
-		p.byDevice[deviceID] = addr
-		p.byAddr[addr] = deviceID
+		p.assignLocked(deviceID, addr)
 		return addr, nil
 	}
-
-	total := p.lastHost - p.firstHost + 1
-	for i := uint32(0); i < total; i++ {
-		offset := (p.cursor - p.firstHost + i) % total
-		candidate := uint32ToIPv4(p.firstHost + offset)
+	if prev, hasPrev := p.lastIP[deviceID]; hasPrev {
+		if _, isRes := p.reserved[prev]; !isRes {
+			if _, inUse := p.byAddr[prev]; !inUse {
+				p.assignLocked(deviceID, prev)
+				return prev, nil
+			}
+		}
+	}
+	for raw := p.firstHost; raw <= p.lastHost; raw++ {
+		candidate := uint32ToIPv4(raw)
 		if _, isRes := p.reserved[candidate]; isRes {
 			continue
 		}
 		if _, inUse := p.byAddr[candidate]; inUse {
 			continue
 		}
-		p.byDevice[deviceID] = candidate
-		p.byAddr[candidate] = deviceID
-		nextOffset := (offset + 1) % total
-		p.cursor = p.firstHost + nextOffset
+		p.assignLocked(deviceID, candidate)
 		return candidate, nil
 	}
-
 	return netip.Addr{}, ErrPoolExhausted
 }
 
-// Release frees any virtual IP held by deviceID. Calling Release on an unknown deviceID is a no-op.
+func (p *Pool) assignLocked(deviceID string, addr netip.Addr) {
+	p.byDevice[deviceID] = addr
+	p.byAddr[addr] = deviceID
+	p.lastIP[deviceID] = addr
+}
+
+// Release giải phóng IP đang cấp cho deviceID nhưng giữ lại lastIP để cấp lại khi kết nối lại.
 func (p *Pool) Release(deviceID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
 	addr, ok := p.byDevice[deviceID]
 	if !ok {
 		return
@@ -140,14 +146,13 @@ func (p *Pool) Release(deviceID string) {
 	delete(p.byAddr, addr)
 }
 
-// Lookup returns the deviceID currently holding addr, if any.
+// Lookup trả về deviceID đang giữ địa chỉ addr nếu có.
 func (p *Pool) Lookup(addr netip.Addr) (string, bool) {
 	if !addr.IsValid() {
 		return "", false
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-
 	id, ok := p.byAddr[addr.Unmap()]
 	return id, ok
 }
