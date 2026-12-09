@@ -94,16 +94,162 @@ Ví dụ `10.8.0.2/24`, full-tunnel, MTU 1400, DNS 1.1.1.1, keepalive 15 s:
 
 ## 4. Handshake (Noise IK rút gọn, D03)
 
-Client biết trước khóa công khai tĩnh của server `S`. Ký hiệu: `c` = khóa tĩnh client, `e`/`e'` = khóa tạm client/server, `ck` = chaining key, `HKDF` = HKDF-SHA256, `AEAD` = ChaCha20-Poly1305 với nonce 0 (mỗi khóa chỉ dùng một lần).
+Mẫu Noise IK: client (initiator) biết trước khóa công khai tĩnh `S` của server (responder) và gửi khóa tĩnh của mình đã mã hóa trong INIT. Mọi phép toán dùng `internal/crypto`: `X25519SharedSecret`, `DeriveKey` (HKDF-SHA256), `Seal`/`Open` (ChaCha20-Poly1305), cộng `crypto/sha256`, `crypto/hmac`. Không có thuật toán tự cài (D03). Phần mã handshake (`Initiator`/`Responder`) là VI-05; mục này là đặc tả để VI-05 bám theo.
 
-1. **Client tạo INIT:** sinh `e`. `k1 = HKDF(ck, DH(e, S))`; `enc_static = AEAD(k1, c_pub)`; `k2 = HKDF(ck, DH(c, S))`; `enc_timestamp = AEAD(k2, TAI64N(now))`; `mac1 = MAC(HASH("mac1" ‖ S_pub), gói[:116])`.
-2. **Server nhận INIT:** kiểm `mac1` trước (rẻ) → giải `c_pub` → tra thiết bị theo khóa công khai, phải tồn tại và `enabled` → giải timestamp, phải **lớn hơn** timestamp lần trước của thiết bị (chống phát lại handshake).
-3. **Server tạo RESP:** sinh `e'`; trộn `DH(e', e)`, `DH(e', c)` vào `ck` → `k3`; `enc_config = AEAD(k3, TunnelConfig)`; `mac1` trên `gói[:76]`. Khóa phiên `(send, recv) = HKDF2(ck)`, client đảo chiều.
-4. **Client nhận RESP:** kiểm `mac1`, giải `enc_config`, tạo phiên, gán IP/MTU/DNS cho TUN rồi bắt đầu gửi DATA.
+### 4.1 Ký hiệu và hàm dựng sẵn
 
-Mọi lỗi handshake phía server: bỏ im lặng. Dự phòng: nếu tới 18/12 handshake tự ghép chưa ổn thì dùng `github.com/flynn/noise` pattern IK, giữ nguyên định dạng gói.
+| Ký hiệu | Ý nghĩa |
+|---|---|
+| `c`, `S` | khóa tĩnh client, server (X25519; `c_pub`, `S_pub` là khóa công khai) |
+| `e`, `e'` | khóa tạm client, server, sinh mới cho **mỗi** lần handshake |
+| `DH(a, B)` | `X25519SharedSecret(a, B)`; khóa bậc thấp → `ErrInvalidKey`, hủy handshake |
+| `H(x…)` | SHA-256 của các đoạn nối nhau |
+| `MixHash(h, x)` | `h = H(h ‖ x)` |
+| `MixKey(ck, in)` | `out = DeriveKey(input=in, salt=ck, info=rỗng, 64 byte)`; `ck = out[0:32]`, `k = out[32:64]` |
+| `AEAD(k, ad, pt)` | ChaCha20-Poly1305, **nonce 12 byte 0**, dữ liệu liên kết `ad`. An toàn vì mỗi `k` chỉ dùng một lần |
+| `le32(x)` | `x` dạng 4 byte little-endian |
 
-> **Việc của VI-04 (Việt):** viết chi tiết hằng số khởi tạo `ck`/hash, nhãn HKDF, cách tính MAC (BLAKE2s hay HMAC-SHA256, độ dài 16), dữ liệu liên kết (AD) của từng AEAD, thứ tự trộn khóa. Đây là các điểm phải chốt trước v1.0.
+**Hằng số khởi tạo** (ASCII, không có byte kết thúc):
+
+```
+ck0 = H("VeilNet-Noise-IK-25519-ChaChaPoly-SHA256-v1")
+h0  = H(ck0 ‖ "VeilNet v1 UDP VPN")
+h   = MixHash(h0, S_pub)        // pre-message: client biết S trước khi gửi INIT
+```
+
+`h` là hash của toàn bộ bản ghi handshake. Nó là `ad` của mọi AEAD nên sửa bất kỳ trường nào cũng làm giải mã thất bại.
+
+### 4.2 Thứ tự trộn khóa
+
+**INIT (client):**
+
+1. Sinh `e`; chọn `sender_idx` ngẫu nhiên khác 0 (0 dành cho chế độ thô, mục 7).
+2. `h = MixHash(h, le32(sender_idx))`; `h = MixHash(h, e_pub)`.
+3. `(ck, k1) = MixKey(ck0, DH(e, S))`; `enc_static = AEAD(k1, h, c_pub)`; `h = MixHash(h, enc_static)`.
+4. `(ck, k2) = MixKey(ck, DH(c, S))`; `enc_timestamp = AEAD(k2, h, TAI64N(now))`; `h = MixHash(h, enc_timestamp)`.
+5. `mac1` theo 4.3, `mac2 = 0`.
+
+**INIT (server nhận):** làm lại bước 2–4 với `DH(S, e)` rồi `DH(S, c_pub)` (`c_pub` lấy từ `enc_static` đã giải) để ra cùng `ck`, `h`. Thứ tự kiểm tra ở 4.5.
+
+**RESP (server):**
+
+1. Sinh `e'`; chọn `sender_idx'` ngẫu nhiên khác 0, không trùng phiên đang sống.
+2. `h = MixHash(h, le32(sender_idx') ‖ le32(receiver_idx))` với `receiver_idx` = `sender_idx` của INIT; `h = MixHash(h, e'_pub)`.
+3. `(ck, _) = MixKey(ck, DH(e', e))`; `(ck, k3) = MixKey(ck, DH(e', c_pub))`.
+4. `enc_config = AEAD(k3, h, TunnelConfig 16 byte)`; `h = MixHash(h, enc_config)`.
+5. `mac1` theo 4.3, `mac2 = 0`.
+
+**RESP (client nhận):** làm lại bước 2–4 với `DH(e, e'_pub)` và `DH(c, e'_pub)`, giải `enc_config`, kiểm `TunnelConfig.Validate`.
+
+TAI64N (12 byte) = `uint64 BE (2^62 + giây Unix)` ‖ `uint32 BE (nano giây)`. Dạng big-endian nên so sánh bằng so sánh chuỗi byte.
+
+### 4.3 MAC
+
+```
+mac_key = H("mac1" ‖ pub)
+mac1    = HMAC-SHA256(mac_key, gói[0:mac1_offset])[0:16]
+```
+
+- INIT: `pub = S_pub`, tính trên `gói[0:116]`. RESP: `pub = c_pub`, tính trên `gói[0:76]`.
+- `mac1` chỉ là bộ lọc rẻ để bỏ gói rác trước khi tốn phép DH; **không** thay cho xác thực (ai biết khóa công khai đều tính được). Xác thực nằm ở AEAD và DH tĩnh.
+- So sánh bằng `crypto/subtle`. `mac2` luôn ghi 0, bên nhận bỏ qua giá trị này ở v1.0.
+
+### 4.4 Sinh khóa phiên
+
+Sau khi RESP hoàn tất:
+
+```
+okm   = DeriveKey(input=rỗng, salt=ck, info=rỗng, 64 byte)
+k_i2r = okm[0:32]    // client → server
+k_r2i = okm[32:64]   // server → client
+```
+
+| Bên | `SessionKeys.Send` | `SessionKeys.Recv` |
+|---|---|---|
+| Client | `k_i2r` | `k_r2i` |
+| Server | `k_r2i` | `k_i2r` |
+
+Sau đó `NewCipher(SessionKeys)` cho DATA (mục 2.4): counter bắt đầu 0 ở **mỗi** phiên và mỗi chiều. Khóa tạm `e`, `e'`, mọi `k1..k3`, `ck`: ghi đè 0 ngay sau khi dùng xong.
+
+Xác nhận phiên: RESP chứng minh server giữ `S` (cần `S` để vào được `k1`). Client chứng minh đã nhận RESP bằng gói DATA đầu tiên. Server có thể cấp IP và tạo phiên ngay khi gửi RESP, nhưng hủy nếu không nhận DATA hợp lệ nào trong SESSION_TIMEOUT.
+
+### 4.5 Xử lý ở server (thứ tự cố định, rẻ trước đắt sau)
+
+1. Độ dài/type/reserved sai → bỏ (`protocol.Decode`).
+2. `mac1` sai → bỏ.
+3. Giới hạn INIT theo IP nguồn (token bucket, VI-08): vượt ngưỡng → bỏ.
+4. DH `(S, e)`, giải `enc_static`; sai → bỏ.
+5. Tra thiết bị theo `c_pub`: không có hoặc `enabled = false` → bỏ.
+6. DH `(S, c_pub)`, giải `enc_timestamp`; sai → bỏ.
+7. `timestamp` phải **lớn hơn** `lastTS` đã lưu của thiết bị; không → bỏ. Chỉ lưu `lastTS` mới sau khi bước 6 thành công.
+8. Cấp IP, tạo RESP, tạo phiên.
+
+`lastTS` ở v1.0 chỉ giữ trong bộ nhớ. Sau khi server khởi động lại, INIT cũ bị phát lại vẫn được nhận, nhưng kẻ phát lại không có `e` nên không giải được RESP hay DATA; hậu quả chỉ là tốn một IP đến hết SESSION_TIMEOUT. Ghi vào báo cáo bảo mật (VI-09).
+
+Mọi lỗi trên đều **im lặng**: không phản hồi, chỉ tăng bộ đếm `dropped`. Tên lỗi dự kiến để log ở mức debug (khai báo trong VI-05): `ErrBadMAC`, `ErrUnknownPeer`, `ErrPeerDisabled`, `ErrReplayedHandshake`, `ErrDecrypt`, `ErrInvalidKey`. Ngoài ra đã có `ErrReplay` và `ErrKeyExpired` cho DATA.
+
+### 4.6 Xử lý ở client
+
+- Nhận RESP: kiểm `receiver_idx` trùng một INIT đang chờ, `mac1`, giải `enc_config`, `TunnelConfig.Validate`. Sai bất kỳ điều gì → bỏ, **không** gửi gì lại. Khi thành công, hủy mọi INIT đang chờ khác.
+- **Retry:** không có RESP sau 5 s → gửi INIT **mới** (ephemeral mới, `sender_idx` mới, timestamp mới), tối đa 10 lần rồi báo lỗi kết nối. Không gửi lại nguyên INIT cũ, vì nếu server đã xử lý còn RESP bị mất thì INIT trùng timestamp sẽ bị từ chối ở bước 7.
+- Đồng hồ client phải chạy tiến; nếu bị chỉnh lùi, INIT bị từ chối cho tới khi vượt `lastTS`.
+- **Rekey:** cùng luồng, `sender_idx` mới; giữ khóa cũ cho gói đang bay cho tới khi khóa mới nhận được DATA. Ngưỡng rekey và reject (thời gian, số gói) **thuộc VI-07**; các giá trị ở mục 5 là mặc định tham khảo, chưa phải đặc tả.
+
+### 4.7 COOKIE_REPLY và chống DoS
+
+COOKIE_REPLY (mục 2.3) và `mac2` **chưa dùng** ở v1.0: không ai gửi gói type `0x03`, bên nhận bỏ im lặng gói này. Chống DoS handshake chỉ bằng thứ tự kiểm tra rẻ→đắt ở 4.5 và token bucket theo IP nguồn (VI-08). Hạn chế đã biết: IP nguồn UDP giả mạo được nên token bucket không chặn tuyệt đối. Cookie là hướng phát triển; định dạng gói giữ sẵn nên thêm sau không đổi layout.
+
+### 4.8 Sơ đồ
+
+```
+Client                                                    Server
+  │ sinh e, sender_idx=a                                     │
+  │ ── INIT{a, e, enc(c_pub), enc(TAI64N), mac1} ──────────► │ mac1 → rate limit → giải c_pub
+  │                                                          │ tra thiết bị (enabled) → timestamp > lastTS
+  │                                                          │ sinh e', sender_idx'=b, cấp IP
+  │ ◄── RESP{b, a, e', enc(TunnelConfig), mac1} ──────────── │
+  │ giải config, dựng khóa phiên                             │ dựng khóa phiên (đảo chiều)
+  │ ── DATA{recv_idx=b, ctr=0, …} ─────────────────────────► │ xác nhận phiên
+  │ ◄───────────────────── DATA{recv_idx=a, …} ───────────── │
+  │ (không có RESP sau 5 s: INIT mới, tối đa 10 lần)         │
+```
+
+### 4.9 Test vector
+
+Để kiểm VI-05. Khóa riêng chỉ dùng cho vector này, mỗi khóa 32 byte tăng dần từ byte đầu: `c` từ `0x10`, `S` từ `0x20`, `e` từ `0x30`, `e'` từ `0x40`. `sender_idx = 0x11223344`, `sender_idx' = 0x55667788`, thời điểm `2026-12-13T00:00:00Z`, TunnelConfig mẫu ở mục 3. Số liệu (hex):
+
+```
+c_pub    = d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66
+S_pub    = 358072d6365880d1aeea329adf9121383851ed21a28e3b75e965d0d2cd166254
+e_pub    = 34e42d4af5ef94a07a3a84201b889d4cd1a743cb27b11b6a10438a8feb8e5847
+e'_pub   = 79a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a
+ck0      = b0066f96d7d7a68624c7abadacd7fbba3c669cd2a7e808113d5e5de842c7fcda
+h0       = c0275e61aecd10dc38dea9620dab2434c472cd077c259f060e691d8bfde997ff
+h(sau S) = b54310b150dbf0c14fde5bc9b63d110855dd124f86a1084257b670a08efff9b0
+TAI64N   = 400000006b1de00000000000
+k1       = e25a2faa790e318e43c203972a05fd757636a6e863b1de0f55f535681cce3f79
+enc_static    = 622ec83babc6cf3f39b4a9c15cbf17703ff98b14fc6d9af44c3ac976f12bc402cf3738d16f28db97cffcfdb88a647c79
+k2       = 038942da227d3eb12d356ed028a420947c239948c20cfd6be378e08c2117b64a
+enc_timestamp = 4a6e9d76b5c64d7221e7278984ef78f297724e99879bc7d03eb00537
+mac1(INIT)    = 711752ee6e5b2fcfc40eba3856abb690
+k3       = e057346b2b9688028a2829f04d0a47abead43ddb6637323be0f0b3926526b643
+enc_config    = 2fd252296611487e7fed9a868b2b3e793642a49e4cd5db229eda7497e5f7cb51
+mac1(RESP)    = 33500d99e301d239d24a0ce58dcc265b
+k_i2r    = 179220b06d30f6a9702894a4eaaf5a0d8344ea070d05f4f956390d71b8bcfd03
+k_r2i    = 4686c2626f46ef73b7afd53fe8f9f1eb7ed13a7f0f11c7ba9aad6d54c44e0165
+```
+
+INIT đầy đủ (148 byte):
+```
+010000004433221134e42d4af5ef94a07a3a84201b889d4cd1a743cb27b11b6a10438a8feb8e5847622ec83babc6cf3f39b4a9c15cbf17703ff98b14fc6d9af44c3ac976f12bc402cf3738d16f28db97cffcfdb88a647c794a6e9d76b5c64d7221e7278984ef78f297724e99879bc7d03eb00537711752ee6e5b2fcfc40eba3856abb69000000000000000000000000000000000
+```
+RESP đầy đủ (108 byte):
+```
+02000000887766554433221179a631eede1bf9c98f12032cdeadd0e7a079398fc786b88cc846ec89af85a51a2fd252296611487e7fed9a868b2b3e793642a49e4cd5db229eda7497e5f7cb5133500d99e301d239d24a0ce58dcc265b00000000000000000000000000000000
+```
+DATA đầu tiên client → server (Send = `k_i2r`, `receiver_idx = 0x55667788`, counter 0): header `04000000887766550000000000000000`; keepalive (plaintext rỗng) cho tag `1b413831e517875646c2f86d78ab576f`; plaintext `45 00 00 14` cho ciphertext+tag `2fb5b2e5dcd00d17eb895f239de2dcf2a7e61829`.
+
+Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng `ck`, `h`, khóa phiên). Khi VI-05 xong, đưa thành test trong `internal/crypto`.
 
 ## 5. Hằng số thời gian (cấu hình được)
 
@@ -134,4 +280,5 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 | Phiên bản | Ngày | Thay đổi |
 |---|---|---|
 | v0.1 | 09/12/2026 | Bản nháp từ CONVENTIONS mục 3: offset từng trường, TunnelConfig, chế độ plaintext tuần 1 và biểu diễn khóa base64 |
-| v1.0 | dự kiến 13/12 | Việt bổ sung chi tiết handshake (VI-04), chốt và gắn tag `protocol-v1.0` |
+| v1.0-rc | 10/12/2026 | VI-04: mục 4 viết đầy đủ (hằng số, thứ tự trộn khóa, MAC, khóa phiên, xử lý lỗi, retry, sơ đồ, test vector). Chờ Vũ duyệt |
+| v1.0 | dự kiến 13/12 | Vũ chốt và gắn tag `protocol-v1.0` |
