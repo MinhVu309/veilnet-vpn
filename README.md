@@ -7,7 +7,7 @@ Nhóm: Vũ (nhóm trưởng), Việt, Vĩnh, Trí, Cường.
 > Đây là đồ án học tập, không dùng thay thế VPN thương mại.
 
 ## Bắt đầu
-1. Cài Go 1.25+, `golangci-lint`, Git.
+1. Cài Go 1.26+, `golangci-lint`, Git.
 2. `git clone https://github.com/MinhVu309/veilnet-vpn && cd veilnet-vpn`
 3. `make build && make test`
 4. Đọc `CONVENTIONS.md`, sau đó đọc file plan của mình trong `docs/plans/`.
