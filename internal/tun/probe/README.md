@@ -4,7 +4,8 @@ Chạy trong VM Linux hoặc network namespace cô lập có `/dev/net/tun`.
 Cần Go từ 1.23.1 và quyền quản trị trong môi trường lab.
 
 ```sh
-go build -o /tmp/tunprobe .
+# Từ thư mục gốc của repo, dùng go.mod chung của VeilNet.
+go build -o /tmp/tunprobe ./internal/tun/probe
 sudo /tmp/tunprobe -name vh01tun
 ```
 
