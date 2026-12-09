@@ -32,8 +32,12 @@ ci: lint test build
 run-server: build
 	sudo ./bin/veilnet-server -c server.yaml
 
+# E2E trên lab netns (VU-12, test/e2e). Cần Linux + root để dựng netns và TUN:
+#   sudo env "PATH=$PATH" make e2e
+# Không phải root hoặc không phải Linux thì test tự skip (không fail).
+# VEILNET_E2E_BIN=<thư mục> dùng binary có sẵn thay vì build lại.
 e2e:
-	@echo "Chưa có: VU-12 (tuần 4)"
+	go test -tags e2e -count=1 -v ./test/e2e/...
 
 clean:
 	rm -rf bin/
