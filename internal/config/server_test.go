@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -42,6 +43,19 @@ func TestLoadServerExample(t *testing.T) {
 	}
 	if cfg.KeepaliveSeconds != DefaultKeepalive {
 		t.Errorf("KeepaliveSeconds = %d", cfg.KeepaliveSeconds)
+	}
+	if cfg.SessionTimeout != DefaultSessionTimeout*time.Second {
+		t.Errorf("SessionTimeout = %s", cfg.SessionTimeout)
+	}
+}
+
+func TestSessionTimeout(t *testing.T) {
+	cfg, err := ParseServer(strings.NewReader("privateKeyFile: k\ndb: d\nkeepaliveSeconds: 10\nsessionTimeoutSeconds: 20\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SessionTimeout != 20*time.Second {
+		t.Fatalf("SessionTimeout = %s", cfg.SessionTimeout)
 	}
 }
 
@@ -103,6 +117,8 @@ func TestInvalid(t *testing.T) {
 		{"network chưa mask", base + "network: 10.8.0.5/24\n", nil, "địa chỉ mạng"},
 		{"dns ipv6", base + "dns: '::1'\n", nil, "dns"},
 		{"keepalive 0", base + "keepaliveSeconds: 0\n", nil, "keepaliveSeconds"},
+		{"timeout < 2 keepalive", base + "sessionTimeoutSeconds: 29\n", nil, "sessionTimeoutSeconds"},
+		{"timeout quá lớn", base + "sessionTimeoutSeconds: 3601\n", nil, "sessionTimeoutSeconds"},
 		{"admin public", base + "admin: {listen: [0.0.0.0:8080]}\n", nil, "D09"},
 		{"admin sai", base + "admin: {listen: [x]}\n", nil, "admin.listen"},
 		{"jwt ngắn", base, map[string]string{EnvJWTSecret: "short"}, EnvJWTSecret},
