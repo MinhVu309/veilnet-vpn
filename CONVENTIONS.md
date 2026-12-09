@@ -183,7 +183,7 @@ killSwitch: false
 - Vũ duyệt PR trong 24 giờ. PR đổi `docs/protocol.md`, `internal/crypto` hoặc interface ở mục 4: Vũ nhờ Việt đọc và góp ý trước khi merge.
 
 ### 6.2 Code Go
-- `gofmt`, `go vet`, `golangci-lint` sạch trước khi push (`make lint`). Go 1.23+.
+- `gofmt`, `go vet`, `golangci-lint` sạch trước khi push (`make lint`). Go 1.26+.
 - Package chữ thường, không gạch dưới; exported phải có comment; file `snake_case.go`.
 - Lỗi: trả `error`, bọc bằng `fmt.Errorf("...: %w", err)`; lỗi dùng lại khai báo `var ErrX = errors.New(...)`. Không `panic` ngoài `main`.
 - Goroutine nào cũng dừng được bằng `context`; không rò goroutine. Test chạy với `-race`.

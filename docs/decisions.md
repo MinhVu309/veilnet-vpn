@@ -20,3 +20,5 @@ Nguồn chính: tab **Quyết định** trong Google Sheet. File này chép lạ
 | D14 | Frontend: React, Vite, TypeScript, React Router, TanStack Query, Tailwind CSS, shadcn/ui, Recharts, qrcode.react, React Hook Form, Zod | Một bộ cho web admin và GUI | Vĩnh | Đề xuất |
 
 **Ghi chú D02 (09/12):** PR #8 (VH-02) nâng `go.mod` lên `go 1.25.0` vì `golang.org/x/net` bản vá GHSA-5cv4-jp36-h3mw cần Go 1.25. Cả nhóm cài Go **1.25+**; cần sửa D02 trên sheet từ "Go 1.23+" thành "Go 1.25+".
+
+**Ghi chú D02 (09/12, cập nhật):** PR #18 (VI-02/03) nâng `golang.org/x/crypto` lên v0.60.0 để vá GHSA (dependency-review), bản này cần `go 1.26.0` trong `go.mod`. Vũ chốt cả nhóm cài Go **1.26+**; sửa D02 trên sheet thành "Go 1.26+".
