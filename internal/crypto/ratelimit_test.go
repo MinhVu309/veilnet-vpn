@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -11,6 +12,13 @@ import (
 )
 
 var t0 = time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+
+// addrFromIndex tạo IPv4 10.x.y.z khác nhau theo i, không ép kiểu thu hẹp.
+func addrFromIndex(i uint32) netip.Addr {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], 10<<24|i&0xffffff)
+	return netip.AddrFrom4(b)
+}
 
 func newLimiter(t *testing.T, mutate func(*InitLimiterConfig)) *InitLimiter {
 	t.Helper()
@@ -138,9 +146,8 @@ func TestInitLimiterGlobalLimit(t *testing.T) {
 	})
 	// Giả 1000 IP khác nhau cùng gửi một lúc: tổng chỉ được GlobalBurst.
 	allowed := 0
-	for i := 0; i < 1000; i++ {
-		ip := netip.AddrFrom4([4]byte{10, 1, byte(i >> 8), byte(i)})
-		if l.Allow(ip, t0) {
+	for i := uint32(0); i < 1000; i++ {
+		if l.Allow(addrFromIndex(i), t0) {
 			allowed++
 		}
 	}
@@ -148,7 +155,7 @@ func TestInitLimiterGlobalLimit(t *testing.T) {
 		t.Fatalf("giới hạn toàn cục: %d INIT lọt, mong đợi 20", allowed)
 	}
 	// Gói bị chặn vì giới hạn toàn cục không tốn token của IP đó.
-	ip := netip.AddrFrom4([4]byte{10, 1, 3, 231}) // IP thứ 999, bị chặn bởi global
+	ip := addrFromIndex(999) // IP cuối, bị chặn bởi global
 	if !l.Allow(ip, t0.Add(time.Second)) {
 		t.Fatal("sau 1 s global có 10 token mới, IP chưa tốn token phải qua")
 	}
@@ -156,8 +163,8 @@ func TestInitLimiterGlobalLimit(t *testing.T) {
 
 func TestInitLimiterBoundedMemory(t *testing.T) {
 	l := newLimiter(t, func(c *InitLimiterConfig) { c.MaxEntries = 100 })
-	for i := 0; i < 10000; i++ {
-		l.Allow(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}), t0)
+	for i := uint32(0); i < 10000; i++ {
+		l.Allow(addrFromIndex(i), t0)
 		if n := l.Tracked(); n > 100 {
 			t.Fatalf("theo dõi %d IP, vượt MaxEntries=100", n)
 		}
@@ -166,8 +173,8 @@ func TestInitLimiterBoundedMemory(t *testing.T) {
 
 func TestInitLimiterPurgesIdle(t *testing.T) {
 	l := newLimiter(t, func(c *InitLimiterConfig) { c.MaxEntries = 10 })
-	for i := 0; i < 10; i++ {
-		l.Allow(netip.AddrFrom4([4]byte{10, 0, 0, byte(i)}), t0)
+	for i := uint32(0); i < 10; i++ {
+		l.Allow(addrFromIndex(i), t0)
 	}
 	later := t0.Add(2 * time.Minute)
 	l.Allow(netip.MustParseAddr("192.0.2.1"), later)
