@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,22 +162,44 @@ func (b *syncBuffer) String() string {
 
 // proc là một tiến trình chạy trong netns.
 type proc struct {
-	name string
-	cmd  *exec.Cmd
-	out  *syncBuffer
-	done chan struct{}
-	err  error
+	name  string
+	cmd   *exec.Cmd
+	out   *syncBuffer
+	stdin io.WriteCloser // chỉ có khi tạo bằng startInNetnsStdin
+	done  chan struct{}
+	err   error
 }
 
 // startInNetns chạy argv trong netns ns. t.Cleanup gửi SIGINT, chờ tối đa
 // stopTimeout rồi mới SIGKILL, và in log tiến trình.
 func startInNetns(t *testing.T, ns, name string, argv ...string) *proc {
 	t.Helper()
+	return startProc(t, ns, name, false, argv...)
+}
+
+// startInNetnsStdin như startInNetns nhưng giữ pipe stdin của tiến trình
+// (p.stdin) để gửi lệnh; pipe được đóng trước khi dừng tiến trình.
+func startInNetnsStdin(t *testing.T, ns, name string, argv ...string) *proc {
+	t.Helper()
+	return startProc(t, ns, name, true, argv...)
+}
+
+func startProc(t *testing.T, ns, name string, withStdin bool, argv ...string) *proc {
+	t.Helper()
 	args := append([]string{"netns", "exec", ns}, argv...)
 	p := &proc{name: name, out: &syncBuffer{}, done: make(chan struct{})}
 	p.cmd = exec.Command("ip", args...) // #nosec G204 -- binary do test tự build, đối số cố định.
 	p.cmd.Stdout = p.out
 	p.cmd.Stderr = p.out
+	if withStdin {
+		// StdinPipe (pipe của hệ điều hành) thay vì io.Pipe: Wait không phải chờ
+		// goroutine chép stdin, nên không treo khi tiến trình con thoát trước.
+		w, err := p.cmd.StdinPipe()
+		if err != nil {
+			t.Fatalf("stdin %s: %v", name, err)
+		}
+		p.stdin = w
+	}
 	if err := p.cmd.Start(); err != nil {
 		t.Fatalf("chạy %s: %v", name, err)
 	}
@@ -185,6 +208,9 @@ func startInNetns(t *testing.T, ns, name string, argv ...string) *proc {
 		close(p.done)
 	}()
 	t.Cleanup(func() {
+		if p.stdin != nil {
+			_ = p.stdin.Close()
+		}
 		p.stop(t)
 		t.Logf("--- log %s ---\n%s", name, p.out.String())
 	})

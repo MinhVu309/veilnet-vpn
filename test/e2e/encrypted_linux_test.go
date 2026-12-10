@@ -57,16 +57,18 @@ db: %s
 `, listenPort, keyFile, tunName, filepath.Join(dir, "veilnet.db.unused")))
 }
 
-// startTestClient chạy client test mã hóa (TestHelperEncryptedClient) trong netns ns.
-func startTestClient(t *testing.T, self, ns, keyFile string, serverPub [32]byte) *proc {
+// startTestClient chạy client test mã hóa (TestHelperEncryptedClient) trong
+// netns ns. extraEnv dạng "KEY=giá trị" bật tùy chọn kiểm thử (rekey, roaming...).
+func startTestClient(t *testing.T, self, ns, keyFile string, serverPub [32]byte, extraEnv ...string) *proc {
 	t.Helper()
-	return startInNetns(t, ns, "client test ("+ns+")",
-		"env",
-		envHelper+"=client",
-		envKeyFile+"="+keyFile,
-		envServerPub+"="+crypto.EncodeKey(serverPub),
-		envEndpoint+"="+serverWANIP+":"+listenPort,
-		self, "-test.run=^"+helperTestName+"$", "-test.count=1", "-test.v")
+	argv := []string{"env",
+		envHelper + "=client",
+		envKeyFile + "=" + keyFile,
+		envServerPub + "=" + crypto.EncodeKey(serverPub),
+		envEndpoint + "=" + serverWANIP + ":" + listenPort}
+	argv = append(argv, extraEnv...)
+	argv = append(argv, self, "-test.run=^"+helperTestName+"$", "-test.count=1", "-test.v")
+	return startInNetns(t, ns, "client test ("+ns+")", argv...)
 }
 
 // waitReady chờ client in readyMarker và trả IP ảo nó nhận được.
