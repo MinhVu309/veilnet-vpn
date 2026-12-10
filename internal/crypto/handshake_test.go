@@ -62,14 +62,14 @@ func testConfig() protocol.TunnelConfig {
 }
 
 type env struct {
-	client, server       KeyPair
-	init                 *Initiator
-	resp                 *Responder
-	now                  time.Time
-	enabled              bool
-	known                bool
-	guard                *MemoryTimestamps
-	lookups atomic.Int32
+	client, server KeyPair
+	init           *Initiator
+	resp           *Responder
+	now            time.Time
+	enabled        bool
+	known          bool
+	guard          *MemoryTimestamps
+	lookups        atomic.Int32
 }
 
 // newEnv dựng client và server với khóa cố định của test vector.
