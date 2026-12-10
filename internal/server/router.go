@@ -212,6 +212,11 @@ func (r *Router) handleData(m *protocol.Data, from netip.AddrPort) error {
 	if !ok {
 		return ErrUnknownIndex
 	}
+	// Khóa quá REJECT_AFTER_TIME: bỏ trước khi Open (rẻ hơn), không xác nhận,
+	// không học endpoint. Vòng quét Expire sẽ gỡ keypair này khỏi bảng.
+	if kp.Expired(r.mgr.now()) {
+		return fmt.Errorf("DATA từ %s: %w", s.DeviceID, crypto.ErrKeyExpired)
+	}
 	buf := r.getBuf()
 	defer r.putBuf(buf)
 	pkt, err := kp.Cipher.Open((*buf)[:0], m.Counter, m.Ciphertext)
@@ -299,6 +304,11 @@ func (r *Router) seal(s *Session, kp *Keypair, pkt []byte) error {
 }
 
 func (r *Router) send(s *Session, kp *Keypair, plaintext []byte) error {
+	// Không Seal bằng khóa quá REJECT_AFTER_TIME (áp cho cả TUN→UDP, chuyển
+	// client↔client và DISCONNECT). Client phải rekey trước mốc này.
+	if kp.Expired(r.mgr.now()) {
+		return fmt.Errorf("Seal cho %s: %w", s.DeviceID, crypto.ErrKeyExpired)
+	}
 	ep, ok := s.Endpoint()
 	if !ok {
 		return ErrNoEndpoint
@@ -307,6 +317,8 @@ func (r *Router) send(s *Session, kp *Keypair, plaintext []byte) error {
 	defer r.putBuf(buf)
 	// Seal ghi ciphertext ngay sau 16 byte header để trống, rồi điền header
 	// (counter chỉ biết sau Seal) vào chỗ đó, không sao chép thêm.
+	// Seal trả crypto.ErrKeyExpired khi counter chạm REJECT_AFTER_MESSAGES:
+	// bỏ gói như mọi lỗi khác, chờ client rekey.
 	ctr, out, err := kp.Cipher.Seal((*buf)[:protocol.DataHeaderLen], plaintext)
 	if err != nil {
 		return fmt.Errorf("Seal cho %s: %w", s.DeviceID, err)

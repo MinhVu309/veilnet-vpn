@@ -200,7 +200,8 @@ func (m *Manager) Disconnect(deviceID string) {
 	m.close(deviceID, ReasonDisconnect, false)
 }
 
-// Expire hủy phiên quá hạn (VU-10 sẽ gọi định kỳ) và giải phóng tài nguyên.
+// Expire hủy phiên quá hạn (im lặng quá timeout hoặc chỉ còn khóa quá
+// REJECT_AFTER_TIME) và giải phóng tài nguyên. RunExpiry gọi định kỳ.
 func (m *Manager) Expire(now time.Time, timeout time.Duration) int {
 	gone := m.Table.Expire(now, timeout)
 	for _, s := range gone {
