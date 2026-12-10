@@ -567,7 +567,7 @@ func TestPrimitiveErrorCases(t *testing.T) {
 	if _, err := DeriveKey([]byte("ikm"), nil, nil, 0); err == nil {
 		t.Fatal("DeriveKey accepted zero length")
 	}
-	if _, err := Seal(key, make([]byte, 11), nil, nil); !errors.Is(err, ErrInvalidNonce) {
+	if _, err := Seal(key, make([]byte, 11), nil, nil); !errors.Is(err, ErrInvalidNonce) { //nolint:gosec // cố ý nonce sai độ dài để test lỗi
 		t.Fatalf("Seal invalid nonce error = %v, want ErrInvalidNonce", err)
 	}
 	if _, err := Open(key, make([]byte, 11), nil, nil); !errors.Is(err, ErrInvalidNonce) {
