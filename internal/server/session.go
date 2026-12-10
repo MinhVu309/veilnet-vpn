@@ -25,10 +25,20 @@ type Keypair struct {
 	LocalIndex uint32 // byIndex trỏ vào đây
 	PeerIndex  uint32 // receiver_idx server ghi vào gói DATA gửi client
 	Cipher     crypto.Cipher
-	CreatedAt  time.Time
+	// CreatedAt là lúc server cài keypair (InstallNext/InstallReserved theo
+	// đồng hồ của Manager), dùng để so với REJECT_AFTER_TIME. Server dựng
+	// khóa ngay trước khi cài nên mốc này trễ hơn SessionKeys.CreatedAt không
+	// đáng kể, nhưng theo đồng hồ tiêm được nên test được.
+	CreatedAt time.Time
 
 	sess     *Session
 	lastRecv atomic.Int64 // unix nano của gói DATA hợp lệ gần nhất
+}
+
+// Expired cho biết khóa đã quá REJECT_AFTER_TIME tại now: không Seal, không
+// Open bằng nó nữa (docs/protocol.md mục 5).
+func (kp *Keypair) Expired(now time.Time) bool {
+	return crypto.KeyExpired(kp.CreatedAt, now)
 }
 
 // Session là trạng thái của một thiết bị: tối đa một keypair current, một
@@ -244,26 +254,31 @@ func (t *Table) removeLocked(s *Session) {
 	delete(t.byDevice, s.DeviceID)
 }
 
-// Expire hủy keypair không nhận được gói hợp lệ nào trong timeout. Thiết bị
-// không còn current lẫn next bị xóa hẳn và được trả về để giải phóng IP.
+// Expire hủy keypair không nhận được gói hợp lệ nào trong timeout hoặc đã
+// quá REJECT_AFTER_TIME tính từ CreatedAt (áp cho cả current, previous, next).
+// Thiết bị không còn current lẫn next bị xóa hẳn và được trả về để giải phóng
+// IP. Chỉ client khởi tạo rekey: client đúng giao thức đã rekey ở 120 s nên
+// tới 180 s đã có current mới; không rekey thì mất phiên như timeout.
 func (t *Table) Expire(now time.Time, timeout time.Duration) []*Session {
 	deadline := now.Add(-timeout).UnixNano()
-	stale := func(kp *Keypair) bool { return kp != nil && kp.lastRecv.Load() < deadline }
+	dead := func(kp *Keypair) bool {
+		return kp != nil && (kp.lastRecv.Load() < deadline || kp.Expired(now))
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var gone []*Session
 	for _, s := range t.byDevice {
-		if stale(s.next) {
+		if dead(s.next) {
 			delete(t.byIndex, s.next.LocalIndex)
 			s.next = nil
 		}
-		// Khóa cũ giữ lại sau rekey để nhận gói đến trễ; im lặng quá hạn thì
-		// bỏ. TODO(VI-07): thêm giới hạn REJECT_AFTER_TIME theo CreatedAt.
-		if stale(s.previous) {
+		// Khóa cũ giữ lại sau rekey để nhận gói đến trễ; im lặng quá hạn
+		// hoặc quá REJECT_AFTER_TIME thì bỏ.
+		if dead(s.previous) {
 			delete(t.byIndex, s.previous.LocalIndex)
 			s.previous = nil
 		}
-		if stale(s.current) {
+		if dead(s.current) {
 			delete(t.byIndex, s.current.LocalIndex)
 			s.current = nil
 		}

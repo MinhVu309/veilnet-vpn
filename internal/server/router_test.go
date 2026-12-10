@@ -15,8 +15,9 @@ import (
 var testNet = netip.MustParsePrefix("10.8.0.0/24")
 
 // fakeHandshaker thay crypto.Responder (VI-05) cho tới VU-07: thiết bị nhận
-// ra qua Ephemeral[0]; khóa phiên suy ra từ byte đó nên client test tự dựng
-// được cùng khóa mà không cần handshake thật.
+// ra qua Ephemeral[0]; khóa phiên suy ra từ byte đó và "thế hệ" Ephemeral[1]
+// (rekey dùng thế hệ khác để có khóa mới) nên client test tự dựng được cùng
+// khóa mà không cần handshake thật.
 type fakeHandshaker struct {
 	m       *Manager
 	devices map[byte]fakeDevice
@@ -29,10 +30,12 @@ type fakeDevice struct {
 
 var errFakeUnknown = errors.New("fake: thiết bị lạ")
 
-func fakeKeys(tag byte) (i2r, r2i [32]byte) {
+func fakeKeys(tag, gen byte) (i2r, r2i [32]byte) {
 	for i := range i2r {
 		i2r[i], r2i[i] = tag, tag^0xff
 	}
+	i2r[1] ^= gen
+	r2i[1] ^= gen
 	return
 }
 
@@ -42,7 +45,7 @@ func (f *fakeHandshaker) ConsumeInit(_ context.Context, init *protocol.Handshake
 	if !ok || !f.m.HandshakeAllowed(d.id) {
 		return HandshakeResult{}, errFakeUnknown
 	}
-	i2r, r2i := fakeKeys(tag)
+	i2r, r2i := fakeKeys(tag, init.Ephemeral[1])
 	return HandshakeResult{
 		DeviceID: d.id, VirtualIP: d.ip, PeerIndex: init.SenderIndex,
 		Complete: func(local uint32) ([]byte, crypto.SessionKeys, error) {
@@ -120,7 +123,7 @@ func (h *routerHarness) newClient(tag byte, ip netip.Addr) *testClient {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	i2r, r2i := fakeKeys(tag)
+	i2r, r2i := fakeKeys(tag, 0)
 	c, err := crypto.NewCipher(crypto.SessionKeys{Send: i2r, Recv: r2i})
 	if err != nil {
 		t.Fatal(err)
