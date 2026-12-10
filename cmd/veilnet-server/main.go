@@ -73,6 +73,9 @@ func plainClientIP(cfg *config.Server, flagValue string) (netip.Addr, error) {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "admin" {
+		return runAdmin(args[1:], os.Stdin, os.Stdout, stderr)
+	}
 	o, err := parseFlags(args, stderr)
 	if err != nil {
 		return err
