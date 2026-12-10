@@ -8,51 +8,48 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 
 	"github.com/MinhVu309/veilnet-vpn/internal/protocol"
 	"github.com/MinhVu309/veilnet-vpn/internal/tun"
-	"gopkg.in/yaml.v3"
 )
 
-// RunPlain starts the one-client Linux lab tunnel. Each UDP datagram carries one protocol DATA frame.
+// RunPlain chạy tunnel plaintext một client trong lab Linux.
 func RunPlain(ctx context.Context, path string) error {
-	data, err := os.ReadFile(path) // #nosec G304 -- local operator selects the configuration with -c.
+	cfg, err := loadConfig(path)
 	if err != nil {
 		return err
 	}
-	var cfg struct {
-		Interface struct{ Name string }
-		Server    struct{ Endpoint string }
+	prefix := cfg.Interface.Address
+	if !prefix.IsValid() {
+		prefix = netip.MustParsePrefix("10.8.0.2/24")
 	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return errors.New("veilnet.yaml: invalid client configuration")
-	}
-	if cfg.Interface.Name == "" || cfg.Server.Endpoint == "" {
-		return errors.New("veilnet.yaml: interface.name and server.endpoint are required")
-	}
-	_, port, err := net.SplitHostPort(cfg.Server.Endpoint)
-	if err != nil || port == "" || port == "0" {
-		return errors.New("veilnet.yaml: expected server.endpoint in host:port format")
+	mtu := cfg.Interface.MTU
+	if mtu == 0 {
+		mtu = 1400
 	}
 	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "udp", cfg.Server.Endpoint)
+	conn, err := dialer.DialContext(ctx, "udp4", cfg.Server.Endpoint)
 	if err != nil {
-		return fmt.Errorf("connect UDP: %w", err)
+		return fmt.Errorf("kết nối UDP: %w", err)
 	}
-	dev, err := tun.OpenIPv4(cfg.Interface.Name, 1400, netip.MustParsePrefix("10.8.0.2/24"))
+	dev, err := tun.OpenIPv4(cfg.Interface.Name, mtu, prefix)
 	if err != nil {
-		_ = conn.Close()
-		return err
+		return errors.Join(fmt.Errorf("mở TUN plaintext: %w", err), conn.Close())
 	}
 	return bridge(ctx, dev, conn, dev.MTU())
 }
 
-// bridge owns both endpoints. Closing them wakes both blocked reads on shutdown.
 func bridge(ctx context.Context, dev, conn io.ReadWriteCloser, mtu int) error {
+	return runPumps(ctx, dev, conn,
+		func() error { return sendPackets(conn, dev, mtu) },
+		func() error { return receivePackets(dev, conn, mtu) })
+}
+
+// runPumps đóng cả hai đầu để hai vòng đọc thoát khi client dừng.
+func runPumps(ctx context.Context, dev, conn io.ReadWriteCloser, send, receive func() error) error {
 	results := make(chan error, 2)
-	go func() { results <- sendPackets(conn, dev, mtu) }()
-	go func() { results <- receivePackets(dev, conn, mtu) }()
+	go func() { results <- send() }()
+	go func() { results <- receive() }()
 	pending := 2
 	var first error
 	select {
@@ -71,16 +68,21 @@ func bridge(ctx context.Context, dev, conn io.ReadWriteCloser, mtu int) error {
 func sendPackets(dst io.Writer, src io.Reader, mtu int) error {
 	payload := make([]byte, mtu+protocol.TagLen)
 	frame := make([]byte, 0, mtu+protocol.MaxDataOverhead)
-	for counter := uint64(0); ; counter++ {
+	var counter uint64
+	for {
 		n, err := src.Read(payload[:mtu])
+		if errors.Is(err, io.ErrShortBuffer) {
+			continue
+		}
 		if err != nil {
-			return err
+			return fmt.Errorf("đọc TUN plaintext: %w", err)
 		}
 		clear(payload[n : n+protocol.TagLen])
 		msg := protocol.Data{Counter: counter, Ciphertext: payload[:n+protocol.TagLen]}
 		if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil {
-			return err
+			return fmt.Errorf("gửi DATA plaintext: %w", err)
 		}
+		counter++
 	}
 }
 
@@ -90,7 +92,7 @@ func receivePackets(dst io.Writer, src io.Reader, mtu int) error {
 	for {
 		n, err := src.Read(buf)
 		if err != nil {
-			return err
+			return fmt.Errorf("nhận DATA plaintext: %w", err)
 		}
 		if n == len(buf) {
 			continue
@@ -105,7 +107,7 @@ func receivePackets(dst io.Writer, src io.Reader, mtu int) error {
 			continue
 		}
 		if err := writePacket(dst, data.Ciphertext[:end]); err != nil {
-			return err
+			return fmt.Errorf("ghi TUN plaintext: %w", err)
 		}
 	}
 }
