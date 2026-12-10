@@ -14,6 +14,9 @@ type InitLimiterConfig struct {
 	// Burst là số INIT tối đa một IP gửi liên tiếp khi bucket đầy.
 	Burst int
 	// MaxEntries giới hạn số IP được theo dõi cùng lúc để bộ nhớ không phình khi bị giả IP.
+	// Khi bảng đầy, IP bị bỏ là ngẫu nhiên và có thể trúng chính kẻ đang dội gói, làm nó được cấp
+	// lại burst (fail-open). Vì vậy khi bị giả nhiều IP nguồn, chỉ GlobalRate thật sự giữ CPU của
+	// server: nên bật GlobalRate khi cắm vào server.
 	MaxEntries int
 	// IdleTTL là thời gian không hoạt động để một IP bị quên (bucket coi như đã đầy lại).
 	IdleTTL time.Duration
