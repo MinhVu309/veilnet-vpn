@@ -46,6 +46,17 @@ detect_wan_iface() {
 }
 
 nat_down() {
+  if [[ -f "${FWD_PREV_FILE}" ]]; then
+    local prev
+    prev="$(tr -d '[:space:]' < "${FWD_PREV_FILE}" 2>/dev/null || true)"
+    if [[ "${prev}" != "0" && "${prev}" != "1" ]]; then
+      echo "CẢNH BÁO: giá trị trong ${FWD_PREV_FILE} không hợp lệ ('${prev}'); giữ nguyên file và không ghi đè ip_forward." >&2
+    elif sysctl -qw "net.ipv4.ip_forward=${prev}" 2>/dev/null; then
+      rm -f "${FWD_PREV_FILE}"
+    else
+      echo "CẢNH BÁO: không thể khôi phục net.ipv4.ip_forward=${prev}; giữ lại ${FWD_PREV_FILE}." >&2
+    fi
+  fi
   if command -v nft >/dev/null 2>&1; then
     nft delete table ip veilnet 2>/dev/null || true
   fi
@@ -56,12 +67,6 @@ nat_down() {
     iptables -D FORWARD -j VEILNET_FWD 2>/dev/null || true
     iptables -F VEILNET_FWD 2>/dev/null || true
     iptables -X VEILNET_FWD 2>/dev/null || true
-  fi
-  if [[ -f "${FWD_PREV_FILE}" ]]; then
-    local prev
-    prev="$(cat "${FWD_PREV_FILE}" 2>/dev/null || echo 0)"
-    sysctl -qw "net.ipv4.ip_forward=${prev}" 2>/dev/null || true
-    rm -f "${FWD_PREV_FILE}"
   fi
 }
 
@@ -89,7 +94,7 @@ table ip veilnet {
   }
   chain postrouting {
     type nat hook postrouting priority srcnat; policy accept;
-    oifname "${WAN_IFACE}" ip saddr "${VPN_SUBNET}" masquerade
+    oifname "${WAN_IFACE}" ip saddr ${VPN_SUBNET} masquerade
   }
 }
 NFT
@@ -125,9 +130,9 @@ nat_status() {
   fwd="$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 0)"
   wan_disp="${WAN_IFACE:-$(detect_wan_iface)}"
   echo "ip_forward: ${fwd} | VPN_IFACE: ${VPN_IFACE} | VPN_SUBNET: ${VPN_SUBNET} | WAN_IFACE: ${wan_disp:-không rõ}"
-  if command -v iptables >/dev/null 2>&1 && iptables -S FORWARD 2>/dev/null | grep -q '^-P FORWARD DROP'; then
+  if command -v iptables >/dev/null 2>&1 && grep -q '^-P FORWARD DROP' < <(iptables -S FORWARD 2>/dev/null); then
     echo "CẢNH BÁO: Chain FORWARD có chính sách -P FORWARD DROP (Docker/ufw/firewalld); gói VPN có thể bị chặn." >&2
-  elif command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq 'hook forward .*policy drop'; then
+  elif command -v nft >/dev/null 2>&1 && grep -Eq 'hook forward .*policy drop' < <(nft list ruleset 2>/dev/null); then
     echo "CẢNH BÁO: Chain hook forward đặt policy drop; gói VPN có thể bị chặn ở bảng khác." >&2
   fi
   if command -v nft >/dev/null 2>&1 && nft list table ip veilnet >/dev/null 2>&1; then
