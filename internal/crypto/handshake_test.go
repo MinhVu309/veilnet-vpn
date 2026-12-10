@@ -527,3 +527,92 @@ func BenchmarkHandshake(b *testing.B) {
 		}
 	}
 }
+
+func TestZeroSenderIndexRejected(t *testing.T) {
+	e := newEnv(t)
+	init, err := e.init.CreateInit(1, e.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	init.SenderIndex = 0
+	init.MAC1 = handshakeMAC1(e.server.Public, init.AppendTo(nil)[:protocol.InitMAC1Offset])
+	if _, err := e.resp.ConsumeInit(init); !errors.Is(err, ErrInvalidIndex) {
+		t.Fatalf("INIT có sender_idx 0: %v", err)
+	}
+
+	e = newEnv(t)
+	init, _ = e.init.CreateInit(0x11223344, e.now)
+	p, err := e.resp.ConsumeInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, _, err := e.resp.CreateResponse(p, 0x55667788, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.SenderIndex = 0
+	resp.MAC1 = handshakeMAC1(e.client.Public, resp.AppendTo(nil)[:protocol.RespMAC1Offset])
+	if _, _, err := e.init.ConsumeResponse(resp); !errors.Is(err, ErrInvalidIndex) {
+		t.Fatalf("RESP có sender_idx 0: %v", err)
+	}
+}
+
+func TestPendingPeerIndexAndDiscard(t *testing.T) {
+	e := newEnv(t)
+	init, _ := e.init.CreateInit(0x11223344, e.now)
+	p, err := e.resp.ConsumeInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.PeerIndex() != 0x11223344 {
+		t.Fatalf("PeerIndex = %#x", p.PeerIndex())
+	}
+	p.Discard()
+	p.Discard() // gọi lại vẫn an toàn
+	if p.t.ck != ([32]byte{}) || p.t.h != ([32]byte{}) {
+		t.Fatal("Discard phải xóa transcript")
+	}
+	if _, _, err := e.resp.CreateResponse(p, 9, testConfig()); !errors.Is(err, ErrHandshakeState) {
+		t.Fatalf("CreateResponse sau Discard: %v", err)
+	}
+}
+
+func TestInitiatorClockInjection(t *testing.T) {
+	e := newEnv(t)
+	fake := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	e.init.SetClock(func() time.Time { return fake })
+	init, _ := e.init.CreateInit(0x11223344, e.now)
+	p, err := e.resp.ConsumeInit(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, _, err := e.resp.CreateResponse(p, 0x55667788, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, _, err := e.init.ConsumeResponse(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keys.CreatedAt.Equal(fake) {
+		t.Fatalf("CreatedAt = %v, want %v", keys.CreatedAt, fake)
+	}
+}
+
+func TestMixKeyWipesCallerSecret(t *testing.T) {
+	tr := newTranscript(seqKey(0x20))
+	dh := seqKey(0x01)
+	k, err := tr.mixKey(&dh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dh != ([32]byte{}) {
+		t.Fatal("mixKey phải xóa bí mật DH của người gọi")
+	}
+	if err := tr.seal(&k, []byte("x"), make([]byte, 17)); err != nil {
+		t.Fatal(err)
+	}
+	if k != ([32]byte{}) {
+		t.Fatal("seal phải xóa khóa AEAD của người gọi")
+	}
+}

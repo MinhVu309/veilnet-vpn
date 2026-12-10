@@ -91,7 +91,7 @@ func (t *transcript) mixHash(parts ...[]byte) {
 }
 
 // mixKey trộn bí mật DH vào ck và trả khóa AEAD dùng một lần.
-func (t *transcript) mixKey(dh [32]byte) ([32]byte, error) {
+func (t *transcript) mixKey(dh *[32]byte) ([32]byte, error) {
 	var k [32]byte
 	out, err := DeriveKey(dh[:], t.ck[:], nil, 64)
 	wipe(dh[:])
@@ -104,9 +104,16 @@ func (t *transcript) mixKey(dh [32]byte) ([32]byte, error) {
 	return k, nil
 }
 
+// mixKeyOnly trộn bí mật DH vào ck và xóa luôn khóa AEAD sinh ra (bước không dùng khóa này).
+func (t *transcript) mixKeyOnly(dh *[32]byte) error {
+	k, err := t.mixKey(dh)
+	wipe(k[:])
+	return err
+}
+
 // seal mã hóa pt vào dst (độ dài phải đúng len(pt)+16) rồi trộn ciphertext vào h.
-func (t *transcript) seal(k [32]byte, pt, dst []byte) error {
-	ct, err := Seal(k, zeroNonce[:], t.h[:], pt) //nolint:gosec // nonce 0 hợp lệ: mỗi khóa handshake chỉ dùng một lần (protocol.md 4.1)
+func (t *transcript) seal(k *[32]byte, pt, dst []byte) error {
+	ct, err := Seal(*k, zeroNonce[:], t.h[:], pt) //nolint:gosec // nonce 0 hợp lệ: mỗi khóa handshake chỉ dùng một lần (protocol.md 4.1)
 	wipe(k[:])
 	if err != nil {
 		return err
@@ -116,8 +123,8 @@ func (t *transcript) seal(k [32]byte, pt, dst []byte) error {
 	return nil
 }
 
-func (t *transcript) open(k [32]byte, ct []byte) ([]byte, error) {
-	pt, err := Open(k, zeroNonce[:], t.h[:], ct)
+func (t *transcript) open(k *[32]byte, ct []byte) ([]byte, error) {
+	pt, err := Open(*k, zeroNonce[:], t.h[:], ct)
 	wipe(k[:])
 	if err != nil {
 		return nil, err
@@ -158,7 +165,7 @@ func handshakeMAC1(pub [32]byte, packet []byte) [protocol.MACLen]byte {
 
 func checkMAC1(pub [32]byte, packet []byte, got [protocol.MACLen]byte) error {
 	want := handshakeMAC1(pub, packet)
-	if !hmac.Equal(want[:], got[:]) {
+	if !bytesEqualConstantTime(want[:], got[:]) {
 		return ErrBadMAC
 	}
 	return nil
@@ -166,10 +173,14 @@ func checkMAC1(pub [32]byte, packet []byte, got [protocol.MACLen]byte) error {
 
 // Initiator là phía client của handshake. Mỗi lần CreateInit bắt đầu một lượt mới
 // (ephemeral mới); ConsumeResponse hoàn tất lượt gần nhất.
+//
+// Initiator KHÔNG an toàn khi dùng đồng thời: một goroutine của engine client phải
+// gọi CreateInit và ConsumeResponse tuần tự (khác Responder).
 type Initiator struct {
 	local        KeyPair
 	serverPub    [32]byte
 	newEphemeral func() (KeyPair, error)
+	now          func() time.Time
 	pending      *initiatorState
 }
 
@@ -181,7 +192,7 @@ type initiatorState struct {
 
 // NewInitiator tạo phía client với khóa tĩnh local và khóa công khai của server.
 func NewInitiator(local KeyPair, serverPub [32]byte) *Initiator {
-	return &Initiator{local: local, serverPub: serverPub, newEphemeral: GenerateKeyPair}
+	return &Initiator{local: local, serverPub: serverPub, newEphemeral: GenerateKeyPair, now: time.Now}
 }
 
 func (i *Initiator) discard() {
@@ -192,6 +203,10 @@ func (i *Initiator) discard() {
 	i.pending.t.wipe()
 	i.pending = nil
 }
+
+// SetClock thay đồng hồ dùng cho CreatedAt của khóa phiên (mặc định time.Now),
+// để test các ngưỡng thời gian của rekey (VI-07). Gọi trước khi dùng Initiator.
+func (i *Initiator) SetClock(now func() time.Time) { i.now = now }
 
 // CreateInit tạo gói HANDSHAKE_INIT. senderIdx phải khác 0. Gọi lại để thử lại
 // handshake: mỗi lần dùng ephemeral và timestamp mới.
@@ -206,6 +221,13 @@ func (i *Initiator) CreateInit(senderIdx uint32, now time.Time) (*protocol.Hands
 		return nil, fmt.Errorf("tạo khóa tạm: %w", err)
 	}
 	t := newTranscript(i.serverPub)
+	done := false
+	defer func() {
+		if !done { // lỗi giữa chừng: không để lại khóa tạm và transcript
+			wipe(eph.Private[:])
+			t.wipe()
+		}
+	}()
 	t.mixHash(le32(senderIdx))
 	t.mixHash(eph.Public[:])
 
@@ -215,11 +237,11 @@ func (i *Initiator) CreateInit(senderIdx uint32, now time.Time) (*protocol.Hands
 	if err != nil {
 		return nil, err
 	}
-	k1, err := t.mixKey(dh)
+	k1, err := t.mixKey(&dh)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.seal(k1, i.local.Public[:], msg.EncStatic[:]); err != nil {
+	if err := t.seal(&k1, i.local.Public[:], msg.EncStatic[:]); err != nil {
 		return nil, err
 	}
 
@@ -227,17 +249,18 @@ func (i *Initiator) CreateInit(senderIdx uint32, now time.Time) (*protocol.Hands
 	if err != nil {
 		return nil, err
 	}
-	k2, err := t.mixKey(dh)
+	k2, err := t.mixKey(&dh)
 	if err != nil {
 		return nil, err
 	}
 	ts := tai64n(now)
-	if err := t.seal(k2, ts[:], msg.EncTimestamp[:]); err != nil {
+	if err := t.seal(&k2, ts[:], msg.EncTimestamp[:]); err != nil {
 		return nil, err
 	}
 
 	msg.MAC1 = handshakeMAC1(i.serverPub, msg.AppendTo(nil)[:protocol.InitMAC1Offset])
 	i.pending = &initiatorState{senderIdx: senderIdx, ephemeral: eph, t: t}
+	done = true
 	return msg, nil
 }
 
@@ -257,7 +280,12 @@ func (i *Initiator) ConsumeResponse(r *protocol.HandshakeResponse) (SessionKeys,
 		return zeroKeys, zeroCfg, err
 	}
 
+	if r.SenderIndex == 0 {
+		return zeroKeys, zeroCfg, ErrInvalidIndex
+	}
+
 	t := p.t // bản sao: lỗi giữa chừng không làm hỏng trạng thái chờ
+	defer t.wipe()
 	t.mixHash(le32(r.SenderIndex), le32(r.ReceiverIndex))
 	t.mixHash(r.Ephemeral[:])
 
@@ -265,18 +293,18 @@ func (i *Initiator) ConsumeResponse(r *protocol.HandshakeResponse) (SessionKeys,
 	if err != nil {
 		return zeroKeys, zeroCfg, err
 	}
-	if _, err := t.mixKey(dh); err != nil {
+	if err := t.mixKeyOnly(&dh); err != nil {
 		return zeroKeys, zeroCfg, err
 	}
 	dh, err = X25519SharedSecret(i.local.Private, r.Ephemeral)
 	if err != nil {
 		return zeroKeys, zeroCfg, err
 	}
-	k3, err := t.mixKey(dh)
+	k3, err := t.mixKey(&dh)
 	if err != nil {
 		return zeroKeys, zeroCfg, err
 	}
-	plain, err := t.open(k3, r.EncConfig[:])
+	plain, err := t.open(&k3, r.EncConfig[:])
 	if err != nil {
 		return zeroKeys, zeroCfg, err
 	}
@@ -284,8 +312,7 @@ func (i *Initiator) ConsumeResponse(r *protocol.HandshakeResponse) (SessionKeys,
 	if err := cfg.UnmarshalBinary(plain); err != nil {
 		return zeroKeys, zeroCfg, err
 	}
-	keys, err := t.sessionKeys(true, time.Now())
-	t.wipe()
+	keys, err := t.sessionKeys(true, i.now())
 	if err != nil {
 		return zeroKeys, zeroCfg, err
 	}
@@ -352,6 +379,16 @@ type Pending struct {
 	used      bool
 }
 
+// PeerIndex trả sender_idx mà client chọn trong INIT (receiver_idx của RESP).
+func (p *Pending) PeerIndex() uint32 { return p.clientIdx }
+
+// Discard hủy một Pending sẽ không dùng nữa, ví dụ server bỏ ngang sau ConsumeInit vì hết IP:
+// xóa transcript khỏi bộ nhớ và chặn CreateResponse về sau. Gọi nhiều lần vẫn an toàn.
+func (p *Pending) Discard() {
+	p.t.wipe()
+	p.used = true
+}
+
 // Responder là phía server của handshake. An toàn khi dùng đồng thời.
 type Responder struct {
 	local        KeyPair
@@ -378,7 +415,16 @@ func (r *Responder) ConsumeInit(m *protocol.HandshakeInit) (*Pending, error) {
 	if err := r.VerifyInitMAC(m); err != nil {
 		return nil, err
 	}
+	if m.SenderIndex == 0 {
+		return nil, ErrInvalidIndex
+	}
 	t := newTranscript(r.local.Public)
+	ok := false
+	defer func() {
+		if !ok { // lỗi giữa chừng: không để lại ck, h
+			t.wipe()
+		}
+	}()
 	t.mixHash(le32(m.SenderIndex))
 	t.mixHash(m.Ephemeral[:])
 
@@ -386,11 +432,11 @@ func (r *Responder) ConsumeInit(m *protocol.HandshakeInit) (*Pending, error) {
 	if err != nil {
 		return nil, err
 	}
-	k1, err := t.mixKey(dh)
+	k1, err := t.mixKey(&dh)
 	if err != nil {
 		return nil, err
 	}
-	clientPub, err := t.open(k1, m.EncStatic[:])
+	clientPub, err := t.open(&k1, m.EncStatic[:])
 	if err != nil {
 		return nil, err
 	}
@@ -412,11 +458,11 @@ func (r *Responder) ConsumeInit(m *protocol.HandshakeInit) (*Pending, error) {
 	if err != nil {
 		return nil, err
 	}
-	k2, err := t.mixKey(dh)
+	k2, err := t.mixKey(&dh)
 	if err != nil {
 		return nil, err
 	}
-	tsBytes, err := t.open(k2, m.EncTimestamp[:])
+	tsBytes, err := t.open(&k2, m.EncTimestamp[:])
 	if err != nil {
 		return nil, err
 	}
@@ -426,6 +472,7 @@ func (r *Responder) ConsumeInit(m *protocol.HandshakeInit) (*Pending, error) {
 		return nil, err
 	}
 
+	ok = true
 	return &Pending{
 		DeviceID:     deviceID,
 		ClientPublic: cPub,
@@ -457,6 +504,7 @@ func (r *Responder) CreateResponse(p *Pending, senderIdx uint32, cfg protocol.Tu
 	defer wipe(eph.Private[:])
 
 	t := p.t
+	defer t.wipe()
 	t.mixHash(le32(senderIdx), le32(p.clientIdx))
 	t.mixHash(eph.Public[:])
 
@@ -464,24 +512,23 @@ func (r *Responder) CreateResponse(p *Pending, senderIdx uint32, cfg protocol.Tu
 	if err != nil {
 		return nil, zeroKeys, err
 	}
-	if _, err := t.mixKey(dh); err != nil {
+	if err := t.mixKeyOnly(&dh); err != nil {
 		return nil, zeroKeys, err
 	}
 	dh, err = X25519SharedSecret(eph.Private, p.ClientPublic)
 	if err != nil {
 		return nil, zeroKeys, err
 	}
-	k3, err := t.mixKey(dh)
+	k3, err := t.mixKey(&dh)
 	if err != nil {
 		return nil, zeroKeys, err
 	}
 
 	msg := &protocol.HandshakeResponse{SenderIndex: senderIdx, ReceiverIndex: p.clientIdx, Ephemeral: eph.Public}
-	if err := t.seal(k3, cfgBytes, msg.EncConfig[:]); err != nil {
+	if err := t.seal(&k3, cfgBytes, msg.EncConfig[:]); err != nil {
 		return nil, zeroKeys, err
 	}
 	keys, err := t.sessionKeys(false, r.now())
-	t.wipe()
 	if err != nil {
 		return nil, zeroKeys, err
 	}
