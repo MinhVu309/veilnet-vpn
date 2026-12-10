@@ -1,4 +1,3 @@
-// Lệnh veilnet-server chạy máy chủ VeilNet VPN và các lệnh quản trị CLI.
 package main
 
 import (
