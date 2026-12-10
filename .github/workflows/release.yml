@@ -31,7 +31,8 @@ jobs:
         with:
           go-version: stable
 
-      # Build web admin trước để Go build (nếu embed) có sẵn dist.
+      # Build web admin; bản dist đi kèm gói server Linux (thư mục web-admin/)
+      # cho tới khi TR-08 nhúng vào binary.
       - name: Kiểm tra web/admin
         id: detect
         shell: bash
@@ -78,6 +79,12 @@ jobs:
           if [ "$GOOS" = linux ]; then
             go build -trimpath -ldflags "$ldflags" -o "${stage}/veilnet-server" ./cmd/veilnet-server
             cp server.example.yaml "$stage/"
+            if [ -d web/admin/dist ]; then
+              cp -R web/admin/dist "${stage}/web-admin"
+            elif [ -f web/admin/package.json ]; then
+              echo "::error::web/admin đã build nhưng không thấy web/admin/dist" >&2
+              exit 1
+            fi
             tar -C stage -czf "dist/${name}.tar.gz" "$name"
           else
             (cd stage && zip -qr "../dist/${name}.zip" "$name")
