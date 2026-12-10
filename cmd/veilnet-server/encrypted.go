@@ -15,6 +15,7 @@ import (
 	"github.com/MinhVu309/veilnet-vpn/internal/crypto"
 	"github.com/MinhVu309/veilnet-vpn/internal/ipam"
 	"github.com/MinhVu309/veilnet-vpn/internal/server"
+	"github.com/MinhVu309/veilnet-vpn/internal/store"
 	"github.com/MinhVu309/veilnet-vpn/internal/tun"
 )
 
@@ -44,7 +45,7 @@ func loadPrivateKey(path string) (crypto.KeyPair, error) {
 	return kp, nil
 }
 
-// loadPeers đọc danh sách thiết bị cho lab khi chưa có store (TR-07). Mỗi
+// loadPeers đọc danh sách thiết bị cho lab khi không dùng store. Mỗi
 // dòng: `<device-id> <publicKey base64> [IP tĩnh]`; dòng trống và `#` bỏ qua.
 func loadPeers(path string) (server.DeviceLookup, int, error) {
 	f, err := os.Open(path) // #nosec G304 -- đường dẫn do quản trị viên truyền qua cờ.
@@ -89,36 +90,65 @@ func loadPeers(path string) (server.DeviceLookup, int, error) {
 	return lookup, len(devices), nil
 }
 
-// runEncrypted chạy server mã hóa: handshake thật (VI-05) + Router (VU-07/08).
-func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.Logger) error {
-	if o.peersPath == "" {
-		return errors.New("chưa có store thiết bị (TR-07): chạy kèm --peers <file> trên lab")
+// storeLookup bọc store.DeviceStore (TR-04) thành server.DeviceLookup.
+func storeLookup(ds store.DeviceStore) server.DeviceLookup {
+	return func(ctx context.Context, pub [32]byte) (server.DeviceInfo, error) {
+		d, err := ds.GetDeviceByPublicKey(ctx, pub)
+		if errors.Is(err, store.ErrNotFound) {
+			return server.DeviceInfo{}, server.ErrDeviceNotFound
+		}
+		if err != nil {
+			return server.DeviceInfo{}, err
+		}
+		return server.DeviceInfo{ID: d.ID, StaticIP: d.StaticIP, Enabled: d.Enabled}, nil
 	}
+}
+
+// newInitLimiter dựng crypto.InitLimiter (VI-08) từ server.yaml.
+func newInitLimiter(l config.InitLimit) (*crypto.InitLimiter, error) {
+	c := crypto.DefaultInitLimiterConfig()
+	c.Rate, c.Burst = l.Rate, l.Burst
+	c.GlobalRate, c.GlobalBurst = l.GlobalRate, l.GlobalBurst
+	lim, err := crypto.NewInitLimiter(c)
+	if err != nil {
+		return nil, fmt.Errorf("initLimit: %w", err)
+	}
+	return lim, nil
+}
+
+// deviceSource chọn nguồn thiết bị: --peers (lab, không ghi lịch sử) hoặc
+// SQLite ở cfg.DB (TR-07). closeFn đóng store sau khi server dừng.
+func deviceSource(ctx context.Context, cfg *config.Server, o options) (lookup server.DeviceLookup, rec server.SessionRecorder, desc string, closeFn func() error, err error) {
+	if o.peersPath != "" {
+		lookup, n, err := loadPeers(o.peersPath)
+		if err != nil {
+			return nil, nil, "", nil, err
+		}
+		return lookup, nil, fmt.Sprintf("--peers (%d thiết bị)", n), func() error { return nil }, nil
+	}
+	st, err := store.OpenSQLiteContext(ctx, cfg.DB)
+	if err != nil {
+		return nil, nil, "", nil, fmt.Errorf("mở store %s: %w", cfg.DB, err)
+	}
+	return storeLookup(st), st, "sqlite " + cfg.DB, st.Close, nil
+}
+
+// runEncrypted chạy server mã hóa: handshake thật (VI-05) + Router (VU-07/08).
+func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.Logger) (err error) {
 	local, err := loadPrivateKey(cfg.PrivateKeyFile)
 	if err != nil {
 		return err
 	}
-	lookup, n, err := loadPeers(o.peersPath)
+	limiter, err := newInitLimiter(cfg.InitLimit)
 	if err != nil {
 		return err
 	}
-	pool, err := ipam.NewPool(cfg.Network)
-	if err != nil {
-		return fmt.Errorf("ipam: %w", err)
-	}
-	mgr := server.NewManager(pool, nil, log) // TODO(TR-07): ghi lịch sử phiên vào store.
-	mgr.SessionTimeout = cfg.SessionTimeout
-	// TODO(VI-08): truyền crypto.InitLimiter (bật GlobalRate) khi #37 vào main.
-	hs, err := server.NewCryptoHandshaker(local, lookup, mgr, nil, server.TunnelParams{
-		Network:          cfg.Network,
-		FullTunnel:       true,
-		MTU:              uint16(cfg.TUN.MTU), // #nosec G115 -- config đã kiểm MTU trong 576..9000.
-		DNS:              cfg.DNS,
-		KeepaliveSeconds: cfg.KeepaliveSeconds,
-	})
+	lookup, rec, desc, closeStore, err := deviceSource(ctx, cfg, o)
 	if err != nil {
 		return err
 	}
+	// Đóng store sau cùng: Router.Run gọi Manager.Shutdown để ghi kết thúc phiên trước khi trả về.
+	defer func() { err = errors.Join(err, closeStore()) }()
 	dev, err := tun.OpenIPv4(cfg.TUN.Name, cfg.TUN.MTU, cfg.ServerPrefix())
 	if err != nil {
 		return fmt.Errorf("mở TUN: %w", err)
@@ -127,13 +157,36 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 	if err != nil {
 		return errors.Join(fmt.Errorf("mở UDP %s: %w", cfg.Listen, err), dev.Close())
 	}
+	log.Info("veilnet-server đã chạy (mã hóa)", "version", config.Version, "listen", cfg.Listen,
+		"tun", dev.Name(), "server_ip", cfg.ServerPrefix(), "devices", desc,
+		"public_key", crypto.EncodeKey(local.Public))
+	return serveEncrypted(ctx, cfg, local, lookup, rec, limiter, conn, dev, log)
+}
+
+// serveEncrypted dựng Manager, CryptoHandshaker, Router trên conn/dev đã mở và
+// chạy tới khi ctx bị hủy. Tách riêng để test được không cần TUN thật.
+func serveEncrypted(ctx context.Context, cfg *config.Server, local crypto.KeyPair, lookup server.DeviceLookup,
+	rec server.SessionRecorder, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger) error {
+	pool, err := ipam.NewPool(cfg.Network)
+	if err != nil {
+		return errors.Join(fmt.Errorf("ipam: %w", err), conn.Close(), dev.Close())
+	}
+	mgr := server.NewManager(pool, rec, log)
+	mgr.SessionTimeout = cfg.SessionTimeout
+	hs, err := server.NewCryptoHandshaker(local, lookup, mgr, limiter, server.TunnelParams{
+		Network:          cfg.Network,
+		FullTunnel:       true,
+		MTU:              uint16(cfg.TUN.MTU), // #nosec G115 -- config đã kiểm MTU trong 576..9000.
+		DNS:              cfg.DNS,
+		KeepaliveSeconds: cfg.KeepaliveSeconds,
+	})
+	if err != nil {
+		return errors.Join(err, conn.Close(), dev.Close())
+	}
 	r, err := server.NewRouter(conn, dev, mgr, hs, cfg.Network, log)
 	if err != nil {
 		return errors.Join(err, conn.Close(), dev.Close())
 	}
-	log.Info("veilnet-server đã chạy (mã hóa)", "version", config.Version, "listen", cfg.Listen,
-		"tun", dev.Name(), "server_ip", cfg.ServerPrefix(), "peers", n,
-		"public_key", crypto.EncodeKey(local.Public))
 	err = r.Run(ctx)
 	log.Info("veilnet-server dừng", "dropped", r.Dropped())
 	return err

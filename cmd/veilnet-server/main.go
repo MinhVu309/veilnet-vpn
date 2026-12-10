@@ -1,9 +1,10 @@
 // Command veilnet-server chạy server VeilNet.
 //
 // Mặc định chạy chế độ mã hóa (VU-07): handshake thật, nhiều client, định
-// tuyến theo IP ảo. Khi chưa có store thiết bị (TR-07), danh sách thiết bị
-// đọc từ --peers. Chế độ thô --insecure-plain (VU-05) còn giữ tới khi nghiệm
-// thu tunnel mã hóa trên lab rồi mới xóa.
+// tuyến theo IP ảo. Thiết bị tra trong SQLite ở `db` của server.yaml (lịch sử
+// phiên cũng ghi vào đó); trên lab có thể dùng --peers thay cho store. Chế
+// độ thô --insecure-plain (VU-05) còn giữ tới khi nghiệm thu tunnel mã hóa
+// trên lab rồi mới xóa. Lệnh con `admin create` tạo tài khoản quản trị.
 package main
 
 import (
@@ -50,7 +51,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&o.configPath, "c", "server.yaml", "đường dẫn server.yaml")
 	fs.BoolVar(&o.insecurePlain, "insecure-plain", false, "CHỈ DÙNG TRÊN LAB: chuyển gói không mã hóa (tuần 1)")
 	fs.StringVar(&o.plainClientIP, "plain-client-ip", "", "IP ảo tĩnh của client ở chế độ plaintext (mặc định: địa chỉ .2 của dải mạng)")
-	fs.StringVar(&o.peersPath, "peers", "", "LAB: file thiết bị `<id> <publicKey> [IP tĩnh]` mỗi dòng (tới khi có store, TR-07)")
+	fs.StringVar(&o.peersPath, "peers", "", "LAB: file thiết bị `<id> <publicKey> [IP tĩnh]` mỗi dòng, dùng thay store SQLite")
 	fs.BoolVar(&o.verbose, "v", false, "log chi tiết (debug)")
 	fs.BoolVar(&o.version, "version", false, "in phiên bản rồi thoát")
 	return o, fs.Parse(args)

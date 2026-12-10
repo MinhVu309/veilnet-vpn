@@ -25,6 +25,13 @@ const (
 	DefaultSessionTimeout = 60
 	DefaultAdminPort      = 8080
 
+	// Giới hạn INIT mặc định (VI-08). Client thật thử lại mỗi 5 s nên 1 INIT/s,
+	// burst 5 cho mỗi IP là rộng; giới hạn tổng chặn kẻ giả nhiều IP nguồn.
+	DefaultInitRate        = 1.0
+	DefaultInitBurst       = 5
+	DefaultInitGlobalRate  = 500.0
+	DefaultInitGlobalBurst = 1000
+
 	minMTU          = 576
 	maxMTU          = 9000
 	maxIfNameLen    = 15 // IFNAMSIZ - 1 trên Linux
@@ -54,7 +61,17 @@ type Server struct {
 	KeepaliveSeconds uint16
 	// SessionTimeout: phiên im lặng quá lâu thì server hủy (VU-10).
 	SessionTimeout time.Duration
+	InitLimit      InitLimit
 	Admin          Admin
+}
+
+// InitLimit giới hạn gói HANDSHAKE_INIT (docs/protocol.md 4.5 bước 3).
+type InitLimit struct {
+	Rate  float64 // INIT/giây mỗi IP nguồn
+	Burst int     // INIT liên tiếp tối đa mỗi IP
+	// GlobalRate/GlobalBurst giới hạn tổng mọi IP; cả hai bằng 0 thì tắt.
+	GlobalRate  float64
+	GlobalBurst int
 }
 
 // TUN là cấu hình interface TUN phía server.
@@ -91,7 +108,13 @@ type fileServer struct {
 	DB               string `yaml:"db"`
 	KeepaliveSeconds *int   `yaml:"keepaliveSeconds"`
 	SessionTimeout   *int   `yaml:"sessionTimeoutSeconds"`
-	Admin            struct {
+	InitLimit        struct {
+		Rate        *float64 `yaml:"rate"`
+		Burst       *int     `yaml:"burst"`
+		GlobalRate  *float64 `yaml:"globalRate"`
+		GlobalBurst *int     `yaml:"globalBurst"`
+	} `yaml:"initLimit"`
+	Admin struct {
 		Listen []string `yaml:"listen"`
 	} `yaml:"admin"`
 }
@@ -228,6 +251,8 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 		cfg.SessionTimeout = time.Duration(timeout) * time.Second
 	}
 
+	errs = append(errs, cfg.buildInitLimit(raw)...)
+
 	if cfg.Network.IsValid() {
 		errs = append(errs, cfg.buildAdmin(raw.Admin.Listen)...)
 	}
@@ -239,6 +264,32 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+func (s *Server) buildInitLimit(raw *fileServer) []error {
+	l := &raw.InitLimit
+	s.InitLimit = InitLimit{
+		Rate:        deref(l.Rate, DefaultInitRate),
+		Burst:       deref(l.Burst, DefaultInitBurst),
+		GlobalRate:  deref(l.GlobalRate, DefaultInitGlobalRate),
+		GlobalBurst: deref(l.GlobalBurst, DefaultInitGlobalBurst),
+	}
+	il := s.InitLimit
+	var errs []error
+	if !(il.Rate > 0) || il.Burst < 1 {
+		errs = append(errs, invalid("initLimit: rate phải > 0 và burst ≥ 1"))
+	}
+	if il.GlobalRate < 0 || il.GlobalBurst < 0 || (il.GlobalRate > 0) != (il.GlobalBurst > 0) {
+		errs = append(errs, invalid("initLimit: globalRate và globalBurst phải cùng > 0 (hoặc cùng = 0 để tắt)"))
+	}
+	return errs
+}
+
+func deref[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
 }
 
 func (s *Server) buildAdmin(listen []string) []error {

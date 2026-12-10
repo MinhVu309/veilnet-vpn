@@ -71,6 +71,24 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestInitLimit(t *testing.T) {
+	cfg, err := ParseServer(strings.NewReader("privateKeyFile: k\ndb: d\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := InitLimit{DefaultInitRate, DefaultInitBurst, DefaultInitGlobalRate, DefaultInitGlobalBurst}
+	if cfg.InitLimit != want {
+		t.Fatalf("mặc định = %+v", cfg.InitLimit)
+	}
+	cfg, err = ParseServer(strings.NewReader("privateKeyFile: k\ndb: d\ninitLimit: {rate: 0.5, burst: 2, globalRate: 0, globalBurst: 0}\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.InitLimit != (InitLimit{Rate: 0.5, Burst: 2}) {
+		t.Fatalf("initLimit = %+v", cfg.InitLimit)
+	}
+}
+
 func TestEnvOverrides(t *testing.T) {
 	secret := strings.Repeat("s", 32)
 	cfg, err := ParseServer(strings.NewReader("privateKeyFile: k\ndb: d\nlisten: 0.0.0.0:1\n"), env(map[string]string{
@@ -119,6 +137,10 @@ func TestInvalid(t *testing.T) {
 		{"keepalive 0", base + "keepaliveSeconds: 0\n", nil, "keepaliveSeconds"},
 		{"timeout < 2 keepalive", base + "sessionTimeoutSeconds: 29\n", nil, "sessionTimeoutSeconds"},
 		{"timeout quá lớn", base + "sessionTimeoutSeconds: 3601\n", nil, "sessionTimeoutSeconds"},
+		{"initLimit rate 0", base + "initLimit: {rate: 0}\n", nil, "initLimit"},
+		{"initLimit burst 0", base + "initLimit: {burst: 0}\n", nil, "initLimit"},
+		{"initLimit global lệch", base + "initLimit: {globalRate: 0}\n", nil, "globalRate"},
+		{"initLimit global âm", base + "initLimit: {globalRate: -1, globalBurst: -1}\n", nil, "globalRate"},
 		{"admin public", base + "admin: {listen: [0.0.0.0:8080]}\n", nil, "D09"},
 		{"admin sai", base + "admin: {listen: [x]}\n", nil, "admin.listen"},
 		{"jwt ngắn", base, map[string]string{EnvJWTSecret: "short"}, EnvJWTSecret},
