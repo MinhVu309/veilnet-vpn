@@ -200,7 +200,7 @@ HKDF ở bước này dùng `salt = ck`, IKM rỗng (0 byte), `info` rỗng.
    - qua hết thì ghi `lastTS = timestamp`.
 8. Cấp IP, tạo RESP, tạo phiên `next` (4.4).
 
-**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `Responder` lấy giá trị qua `PeerLookup` và thực hiện bước 7 qua thao tác nguyên tử của bảng này; chữ ký cụ thể (ví dụ hàm so sánh-rồi-ghi trả `bool`) do VI-05 và VU-07 chốt.
+**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `PeerLookup` chỉ trả `(deviceID, enabled, err)`. `Responder` thực hiện bước 7 qua `TimestampGuard.Advance(deviceID, ts, now)`, một thao tác so sánh-rồi-ghi nguyên tử theo thiết bị (`internal/crypto`, bản trong bộ nhớ là `MemoryTimestamps`); server có thể thay bằng bản khác nếu giữ đúng ngữ nghĩa này.
 
 **Rủi ro của `lastTS` chỉ trong bộ nhớ.** Mất `lastTS` khi server khởi động lại (cùng cách WireGuard) thì INIT cũ bị phát lại vẫn được nhận. Kẻ phát lại không có `e` nên không giải được RESP hay DATA, nhưng vẫn có thể: (1) tạo `next` rồi chờ; tuy `next` chưa đổi endpoint nhờ quy tắc 4.4, nó vẫn chiếm IP; (2) nếu INIT bắt được mang timestamp tương lai thì đẩy `lastTS` lên cao khiến client thật bị khóa ngoài; (3) phát lại hàng loạt gây tốn DH và làm bẩn lịch sử phiên (`RecordSessionStart`).
 
