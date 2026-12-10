@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// ErrKeyExpired báo counter phiên đã chạm giới hạn và không thể tăng thêm.
+// ErrKeyExpired báo counter phiên đã chạm RejectAfterMessages và khóa không được dùng nữa.
 var ErrKeyExpired = errors.New("key expired")
 
 // SessionKeys chứa khóa DATA theo hai chiều và thời điểm tạo phiên.
@@ -75,7 +75,7 @@ func (c *dataCipher) Seal(dst, plaintext []byte) (uint64, []byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.sendCounter == ^uint64(0) {
+	if c.sendCounter >= RejectAfterMessages {
 		return 0, nil, ErrKeyExpired
 	}
 
@@ -90,7 +90,7 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if counter == ^uint64(0) {
+	if counter >= RejectAfterMessages {
 		return nil, ErrKeyExpired
 	}
 	if err := c.replay.Check(counter); err != nil {
@@ -105,4 +105,11 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 
 	c.replay.Mark(counter)
 	return plaintext, nil
+}
+
+// Sent trả số gói đã Seal (cũng là counter của gói kế tiếp). Cipher thỏa SentCounter.
+func (c *dataCipher) Sent() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sendCounter
 }
