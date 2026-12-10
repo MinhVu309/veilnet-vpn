@@ -46,15 +46,18 @@ detect_wan_iface() {
 }
 
 nat_down() {
+  local rc=0
   if [[ -f "${FWD_PREV_FILE}" ]]; then
     local prev
     prev="$(tr -d '[:space:]' < "${FWD_PREV_FILE}" 2>/dev/null || true)"
     if [[ "${prev}" != "0" && "${prev}" != "1" ]]; then
       echo "CẢNH BÁO: giá trị trong ${FWD_PREV_FILE} không hợp lệ ('${prev}'); giữ nguyên file và không ghi đè ip_forward." >&2
+      rc=1
     elif sysctl -qw "net.ipv4.ip_forward=${prev}" 2>/dev/null; then
       rm -f "${FWD_PREV_FILE}"
     else
       echo "CẢNH BÁO: không thể khôi phục net.ipv4.ip_forward=${prev}; giữ lại ${FWD_PREV_FILE}." >&2
+      rc=1
     fi
   fi
   if command -v nft >/dev/null 2>&1; then
@@ -68,6 +71,7 @@ nat_down() {
     iptables -F VEILNET_FWD 2>/dev/null || true
     iptables -X VEILNET_FWD 2>/dev/null || true
   fi
+  return "${rc}"
 }
 
 nat_up() {
@@ -151,6 +155,13 @@ case "${ACTION}" in up|down|status) ;; *) usage ;; esac
 if [[ ${EUID} -ne 0 ]]; then echo "Lỗi: cần quyền root để chạy '${ACTION}' (hãy dùng sudo)" >&2; exit 1; fi
 case "${ACTION}" in
   up) nat_up ;;
-  down) nat_down; echo "[OK] Đã gỡ sạch rule NAT và khôi phục trạng thái ip_forward ban đầu." ;;
+  down)
+    if nat_down; then
+      echo "[OK] Đã gỡ sạch rule NAT và khôi phục trạng thái ip_forward ban đầu."
+    else
+      echo "[CẢNH BÁO] Đã gỡ rule NAT nhưng chưa khôi phục được net.ipv4.ip_forward." >&2
+      exit 1
+    fi
+    ;;
   status) nat_status ;;
 esac
