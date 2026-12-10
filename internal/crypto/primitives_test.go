@@ -448,19 +448,19 @@ func TestDataCipherCounterDoesNotWrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	cipher := cipherValue.(*dataCipher)
-	cipher.sendCounter = ^uint64(0) - 1
+	cipher.sendCounter = RejectAfterMessages - 1
 
 	counter, _, err := cipher.Seal(nil, []byte("last packet"))
 	if err != nil {
 		t.Fatalf("Seal at max-1 counter failed: %v", err)
 	}
-	if counter != ^uint64(0)-1 {
-		t.Fatalf("last counter = %d, want max-1", counter)
+	if counter != RejectAfterMessages-1 {
+		t.Fatalf("last counter = %d, want RejectAfterMessages-1", counter)
 	}
 	if _, _, err := cipher.Seal(nil, []byte("wrapped packet")); err != ErrKeyExpired {
 		t.Fatalf("Seal at max counter error = %v, want ErrKeyExpired", err)
 	}
-	if _, err := cipher.Open(nil, ^uint64(0), nil); err != ErrKeyExpired {
+	if _, err := cipher.Open(nil, RejectAfterMessages, nil); err != ErrKeyExpired {
 		t.Fatalf("Open at max counter error = %v, want ErrKeyExpired", err)
 	}
 }

@@ -84,8 +84,11 @@ func FuzzConsumeInit(f *testing.F) {
 }
 
 // FuzzConsumeInitPastMAC fuzz các trường nằm sau mac1 (sender_idx, ephemeral, enc_static,
-// enc_timestamp) rồi tính lại mac1 đúng, để fuzzer chạm tới DH, AEAD, tra thiết bị và kiểm
-// timestamp. Không được panic, và chỉ bộ trường hợp lệ ban đầu mới được chấp nhận.
+// enc_timestamp) rồi tính lại mac1 đúng, để fuzzer vượt qua lớp mac1 và chạm tới DH và
+// giải AEAD của enc_static. Byte ngẫu nhiên gần như không qua nổi tag Poly1305 nên không tới
+// được bước tra thiết bị và kiểm timestamp; muốn tới đó phải mã hóa lại enc_static bằng khóa
+// đúng, tức viết lại handshake trong test, không đáng làm. Không được panic, và chỉ bộ trường
+// hợp lệ ban đầu mới được chấp nhận.
 func FuzzConsumeInitPastMAC(f *testing.F) {
 	fx := newInitFixture(f)
 	v := fx.valid
