@@ -10,26 +10,54 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// FuzzConsumeInit đưa byte tùy ý vào đường xử lý INIT của server: không được panic,
-// và ngoài INIT hợp lệ đã biết thì mọi đầu vào đều phải bị từ chối.
-func FuzzConsumeInit(f *testing.F) {
-	now := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
-	client := KeyPair{Private: seqKey(0x10)}
-	client.Public, _ = PublicKeyFromPrivate(client.Private)
-	server := KeyPair{Private: seqKey(0x20)}
-	server.Public, _ = PublicKeyFromPrivate(server.Private)
+type initFixture struct {
+	client, server KeyPair
+	now            time.Time
+	valid          *protocol.HandshakeInit
+}
 
-	init := NewInitiator(client, server.Public)
+// newInitFixture dựng client, server và một INIT hợp lệ với khóa cố định.
+func newInitFixture(tb testing.TB) initFixture {
+	tb.Helper()
+	fx := initFixture{now: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)}
+	fx.client = KeyPair{Private: seqKey(0x10)}
+	fx.client.Public, _ = PublicKeyFromPrivate(fx.client.Private)
+	fx.server = KeyPair{Private: seqKey(0x20)}
+	fx.server.Public, _ = PublicKeyFromPrivate(fx.server.Private)
+
+	init := NewInitiator(fx.client, fx.server.Public)
 	init.newEphemeral = func() (KeyPair, error) {
 		kp := KeyPair{Private: seqKey(0x30)}
 		kp.Public, _ = PublicKeyFromPrivate(kp.Private)
 		return kp, nil
 	}
-	valid, err := init.CreateInit(0x11223344, now)
+	valid, err := init.CreateInit(0x11223344, fx.now)
 	if err != nil {
-		f.Fatal(err)
+		tb.Fatal(err)
 	}
-	validBytes := protocol.Encode(valid)
+	fx.valid = valid
+	return fx
+}
+
+// responder trả Responder mới (bảng timestamp rỗng) chỉ biết thiết bị của client trong fixture.
+func (fx initFixture) responder() *Responder {
+	r := NewResponder(fx.server, func(pub [32]byte) (string, bool, error) {
+		if pub != fx.client.Public {
+			return "", false, ErrUnknownPeer
+		}
+		return "dev", true, nil
+	}, NewMemoryTimestamps())
+	r.now = func() time.Time { return fx.now }
+	return r
+}
+
+// FuzzConsumeInit đưa byte tùy ý vào đường xử lý INIT của server: không được panic,
+// và ngoài INIT hợp lệ đã biết thì mọi đầu vào đều phải bị từ chối.
+// Byte ngẫu nhiên hầu như không qua nổi mac1, nên target này chủ yếu thử lớp vỏ;
+// phần sau mac1 do FuzzConsumeInitPastMAC phụ trách.
+func FuzzConsumeInit(f *testing.F) {
+	fx := newInitFixture(f)
+	validBytes := protocol.Encode(fx.valid)
 	f.Add(validBytes)
 	f.Add(make([]byte, protocol.InitLen))
 	f.Add(validBytes[:protocol.InitLen-1])
@@ -43,22 +71,42 @@ func FuzzConsumeInit(f *testing.F) {
 		if !ok {
 			return
 		}
-		// Mỗi lượt dùng bảng timestamp mới để INIT hợp lệ không bị coi là phát lại.
-		resp := NewResponder(server, func(pub [32]byte) (string, bool, error) {
-			if pub != client.Public {
-				return "", false, ErrUnknownPeer
-			}
-			return "dev", true, nil
-		}, NewMemoryTimestamps())
-		resp.now = func() time.Time { return now }
-
-		_, err = resp.ConsumeInit(in)
+		p, err := fx.responder().ConsumeInit(in)
 		if err != nil {
 			return
 		}
+		defer p.Discard()
 		// Chỉ phần [0:mac2] được xác thực; mac2 bị bỏ qua nên INIT hợp lệ có thể khác ở mac2.
 		if string(data[:protocol.InitMAC2Offset]) != string(validBytes[:protocol.InitMAC2Offset]) {
 			t.Fatalf("INIT lạ được chấp nhận: %x", data)
+		}
+	})
+}
+
+// FuzzConsumeInitPastMAC fuzz các trường nằm sau mac1 (sender_idx, ephemeral, enc_static,
+// enc_timestamp) rồi tính lại mac1 đúng, để fuzzer chạm tới DH, AEAD, tra thiết bị và kiểm
+// timestamp. Không được panic, và chỉ bộ trường hợp lệ ban đầu mới được chấp nhận.
+func FuzzConsumeInitPastMAC(f *testing.F) {
+	fx := newInitFixture(f)
+	v := fx.valid
+	f.Add(v.SenderIndex, v.Ephemeral[:], v.EncStatic[:], v.EncTimestamp[:])
+	f.Add(uint32(0), make([]byte, 32), make([]byte, 48), make([]byte, 28))
+
+	f.Fuzz(func(t *testing.T, idx uint32, eph, encStatic, encTS []byte) {
+		in := &protocol.HandshakeInit{SenderIndex: idx}
+		copy(in.Ephemeral[:], eph)
+		copy(in.EncStatic[:], encStatic)
+		copy(in.EncTimestamp[:], encTS)
+		in.MAC1 = handshakeMAC1(fx.server.Public, in.AppendTo(nil)[:protocol.InitMAC1Offset])
+
+		p, err := fx.responder().ConsumeInit(in)
+		if err != nil {
+			return
+		}
+		defer p.Discard()
+		if in.SenderIndex != v.SenderIndex || in.Ephemeral != v.Ephemeral ||
+			in.EncStatic != v.EncStatic || in.EncTimestamp != v.EncTimestamp {
+			t.Fatalf("INIT sau mac1 bị sửa vẫn được chấp nhận: %+v", in)
 		}
 	})
 }
@@ -151,8 +199,14 @@ func TestDataSealOpenRandomRoundTrip(t *testing.T) {
 	if _, err := rand.Read(k[:]); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := NewCipher(SessionKeys{Send: k, Recv: seqKey(9)})
-	b, _ := NewCipher(SessionKeys{Send: seqKey(9), Recv: k})
+	a, err := NewCipher(SessionKeys{Send: k, Recv: seqKey(9)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewCipher(SessionKeys{Send: seqKey(9), Recv: k})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for size := 0; size <= 1500; size += 100 {
 		msg := make([]byte, size)
 		if _, err := rand.Read(msg); err != nil {
