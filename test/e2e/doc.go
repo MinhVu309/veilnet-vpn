@@ -8,6 +8,12 @@
 //
 //	sudo env "PATH=$PATH" make e2e
 //
+// Kịch bản hiện có: TestPlainPing (M1, --insecure-plain) và
+// TestEncryptedTwoClients (M2: handshake mã hóa, 2 client, ping chéo, kiểm
+// payload không lộ trên dây bằng tcpdump nếu có). Client mã hóa dùng client
+// test tối giản trong package này (TestHelperEncryptedClient chạy như tiến
+// trình con trong netns) tới khi client thật VH-04 vào main.
+//
 // Đặt VEILNET_E2E_BIN=<thư mục> để dùng sẵn bin/veilnet-server và bin/veilnet
 // thay vì build lại trong thư mục tạm.
 package e2e
