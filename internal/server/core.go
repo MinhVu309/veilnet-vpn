@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/MinhVu309/veilnet-vpn/internal/crypto"
 )
 
 // SessionInfo là thông tin một phiên cho admin API (CONVENTIONS mục 4).
@@ -29,16 +31,26 @@ type Core interface {
 	DisableDevice(deviceID string) error // hủy phiên + từ chối handshake sau đó
 }
 
+// DefaultSessionTimeout là SESSION_TIMEOUT mặc định (docs/protocol.md mục 5).
+const DefaultSessionTimeout = 60 * time.Second
+
 // recordTimeout giới hạn thời gian một lần ghi lịch sử phiên vào store.
 const recordTimeout = 2 * time.Second
 
 // Manager giữ bảng phiên, cài Core và ghi lịch sử phiên. Alloc và Recorder có
 // thể nil (khi chưa có ipam/store thật); khi đó bỏ qua bước tương ứng.
 type Manager struct {
-	Table    *Table
+	Table *Table
+	// SessionTimeout: keypair không nhận gói hợp lệ nào lâu hơn thì bị hủy.
+	// Đặt trước khi chạy; <= 0 thì tắt vòng quét.
+	SessionTimeout time.Duration
+	// ExpiryInterval là chu kỳ quét; 0 = SessionTimeout/4 (tối thiểu 1 s).
+	ExpiryInterval time.Duration
+
 	alloc    Allocator
 	recorder SessionRecorder
 	log      *slog.Logger
+	now      func() time.Time
 
 	mu       sync.RWMutex
 	disabled map[string]struct{}
@@ -55,11 +67,13 @@ func NewManager(alloc Allocator, recorder SessionRecorder, log *slog.Logger) *Ma
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &Manager{
-		Table:    NewTable(),
-		alloc:    alloc,
-		recorder: recorder,
-		log:      log,
-		disabled: make(map[string]struct{}),
+		Table:          NewTable(),
+		SessionTimeout: DefaultSessionTimeout,
+		now:            time.Now,
+		alloc:          alloc,
+		recorder:       recorder,
+		log:            log,
+		disabled:       make(map[string]struct{}),
 	}
 }
 
@@ -119,6 +133,23 @@ func (m *Manager) EnableDevice(deviceID string) {
 	m.mu.Unlock()
 }
 
+// ErrDeviceDisabled: thiết bị đã bị DisableDevice, không được tạo phiên.
+var ErrDeviceDisabled = errors.New("server: thiết bị bị khóa")
+
+// InstallNext tạo keypair next cho thiết bị sau handshake hợp lệ, nhưng từ
+// chối nếu thiết bị bị khóa. Kiểm và tạo diễn ra dưới cùng một khóa đọc, còn
+// DisableDevice đặt cờ dưới khóa ghi rồi mới hủy phiên: nên một handshake chạy
+// song song với DisableDevice hoặc bị từ chối, hoặc tạo phiên trước rồi bị
+// DisableDevice hủy ngay sau đó; không có phiên nào sống sót (VU-11).
+func (m *Manager) InstallNext(deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher) (*Keypair, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, off := m.disabled[deviceID]; off {
+		return nil, ErrDeviceDisabled
+	}
+	return m.Table.InstallNext(deviceID, vip, peerIndex, c, m.now())
+}
+
 // HandshakeAllowed báo thiết bị có được handshake không. Handshaker phải gọi
 // trước khi cấp IP (bước 5 của docs/protocol.md mục 4.5).
 func (m *Manager) HandshakeAllowed(deviceID string) bool {
@@ -157,6 +188,30 @@ func (m *Manager) Expire(now time.Time, timeout time.Duration) int {
 		m.finish(s, ReasonTimeout)
 	}
 	return len(gone)
+}
+
+// RunExpiry quét định kỳ và hủy phiên quá SessionTimeout (VU-10) tới khi ctx
+// bị hủy. Luôn trả nil.
+func (m *Manager) RunExpiry(ctx context.Context) error {
+	timeout := m.SessionTimeout
+	if timeout <= 0 {
+		<-ctx.Done()
+		return nil
+	}
+	every := m.ExpiryInterval
+	if every <= 0 {
+		every = max(timeout/4, time.Second)
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			m.Expire(m.now(), timeout)
+		}
+	}
 }
 
 // Shutdown hủy mọi phiên khi server dừng.

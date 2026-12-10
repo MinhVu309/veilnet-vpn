@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -20,7 +21,9 @@ const (
 	DefaultMTU       = 1400
 	DefaultNetwork   = "10.8.0.0/24"
 	DefaultKeepalive = 15
-	DefaultAdminPort = 8080
+	// DefaultSessionTimeout là SESSION_TIMEOUT (giây, docs/protocol.md mục 5).
+	DefaultSessionTimeout = 60
+	DefaultAdminPort      = 8080
 
 	minMTU          = 576
 	maxMTU          = 9000
@@ -49,7 +52,9 @@ type Server struct {
 	DNS              netip.Addr   // zero = không đẩy DNS cho client
 	DB               string
 	KeepaliveSeconds uint16
-	Admin            Admin
+	// SessionTimeout: phiên im lặng quá lâu thì server hủy (VU-10).
+	SessionTimeout time.Duration
+	Admin          Admin
 }
 
 // TUN là cấu hình interface TUN phía server.
@@ -85,6 +90,7 @@ type fileServer struct {
 	DNS              string `yaml:"dns"`
 	DB               string `yaml:"db"`
 	KeepaliveSeconds *int   `yaml:"keepaliveSeconds"`
+	SessionTimeout   *int   `yaml:"sessionTimeoutSeconds"`
 	Admin            struct {
 		Listen []string `yaml:"listen"`
 	} `yaml:"admin"`
@@ -209,6 +215,17 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 		errs = append(errs, invalid("keepaliveSeconds %d ngoài 1..3600", keepalive))
 	} else {
 		cfg.KeepaliveSeconds = uint16(keepalive) // #nosec G115 -- đã kiểm 1..3600.
+	}
+
+	timeout := DefaultSessionTimeout
+	if raw.SessionTimeout != nil {
+		timeout = *raw.SessionTimeout
+	}
+	// Phiên phải sống qua ít nhất 2 chu kỳ keepalive, nếu không sẽ bị hủy oan.
+	if timeout < 2*keepalive || timeout > 3600 {
+		errs = append(errs, invalid("sessionTimeoutSeconds %d phải trong %d..3600 (≥ 2 × keepaliveSeconds)", timeout, 2*keepalive))
+	} else {
+		cfg.SessionTimeout = time.Duration(timeout) * time.Second
 	}
 
 	if cfg.Network.IsValid() {
