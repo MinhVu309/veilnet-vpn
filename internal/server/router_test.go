@@ -36,7 +36,7 @@ func fakeKeys(tag byte) (i2r, r2i [32]byte) {
 	return
 }
 
-func (f *fakeHandshaker) ConsumeInit(_ context.Context, init *protocol.HandshakeInit) (HandshakeResult, error) {
+func (f *fakeHandshaker) ConsumeInit(_ context.Context, init *protocol.HandshakeInit, _ netip.AddrPort) (HandshakeResult, error) {
 	tag := init.Ephemeral[0]
 	d, ok := f.devices[tag]
 	if !ok || !f.m.HandshakeAllowed(d.id) {
@@ -45,9 +45,9 @@ func (f *fakeHandshaker) ConsumeInit(_ context.Context, init *protocol.Handshake
 	i2r, r2i := fakeKeys(tag)
 	return HandshakeResult{
 		DeviceID: d.id, VirtualIP: d.ip, PeerIndex: init.SenderIndex,
-		Keys: crypto.SessionKeys{Send: r2i, Recv: i2r},
-		Response: func(local uint32) ([]byte, error) {
-			return protocol.Encode(&protocol.HandshakeResponse{SenderIndex: local, ReceiverIndex: init.SenderIndex}), nil
+		Complete: func(local uint32) ([]byte, crypto.SessionKeys, error) {
+			resp := protocol.Encode(&protocol.HandshakeResponse{SenderIndex: local, ReceiverIndex: init.SenderIndex})
+			return resp, crypto.SessionKeys{Send: r2i, Recv: i2r}, nil
 		},
 	}, nil
 }

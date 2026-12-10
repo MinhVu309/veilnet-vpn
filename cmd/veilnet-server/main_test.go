@@ -35,9 +35,9 @@ func TestRunVersionAndHelp(t *testing.T) {
 	}
 }
 
-func TestRunRequiresInsecurePlain(t *testing.T) {
+func TestRunEncryptedNeedsPeers(t *testing.T) {
 	err := run(context.Background(), []string{"-c", writeConfig(t)}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "--insecure-plain") {
+	if err == nil || !strings.Contains(err.Error(), "--peers") {
 		t.Fatalf("err = %v", err)
 	}
 }

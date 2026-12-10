@@ -142,12 +142,31 @@ var ErrDeviceDisabled = errors.New("server: thiết bị bị khóa")
 // song song với DisableDevice hoặc bị từ chối, hoặc tạo phiên trước rồi bị
 // DisableDevice hủy ngay sau đó; không có phiên nào sống sót (VU-11).
 func (m *Manager) InstallNext(deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher) (*Keypair, error) {
+	return m.InstallReserved(0, deviceID, vip, peerIndex, c)
+}
+
+// InstallReserved như InstallNext nhưng dùng chỉ số đã Table.Reserve.
+func (m *Manager) InstallReserved(idx uint32, deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher) (*Keypair, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if _, off := m.disabled[deviceID]; off {
 		return nil, ErrDeviceDisabled
 	}
-	return m.Table.InstallNext(deviceID, vip, peerIndex, c, m.now())
+	return m.Table.InstallReserved(idx, deviceID, vip, peerIndex, c, m.now())
+}
+
+// abortHandshake dọn sau một handshake bỏ ngang: trả IP đã cấp nếu thiết bị
+// chưa có phiên nào (đang có phiên thì IP vẫn thuộc phiên đó).
+func (m *Manager) abortHandshake(deviceID string) {
+	if m.alloc == nil {
+		return
+	}
+	m.Table.mu.RLock()
+	_, live := m.Table.byDevice[deviceID]
+	m.Table.mu.RUnlock()
+	if !live {
+		m.alloc.Release(deviceID)
+	}
 }
 
 // HandshakeAllowed báo thiết bị có được handshake không. Handshaker phải gọi

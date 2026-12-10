@@ -1,8 +1,9 @@
 // Command veilnet-server chạy server VeilNet.
 //
-// Tuần 1 (VU-05) chỉ có chế độ thô --insecure-plain: chuyển gói IP giữa TUN
-// và UDP KHÔNG mã hóa cho một client IP tĩnh, dùng để thử trên lab. Chế độ
-// mã hóa có ở VU-07.
+// Mặc định chạy chế độ mã hóa (VU-07): handshake thật, nhiều client, định
+// tuyến theo IP ảo. Khi chưa có store thiết bị (TR-07), danh sách thiết bị
+// đọc từ --peers. Chế độ thô --insecure-plain (VU-05) còn giữ tới khi nghiệm
+// thu tunnel mã hóa trên lab rồi mới xóa.
 package main
 
 import (
@@ -37,6 +38,7 @@ type options struct {
 	configPath    string
 	insecurePlain bool
 	plainClientIP string
+	peersPath     string
 	verbose       bool
 	version       bool
 }
@@ -48,6 +50,7 @@ func parseFlags(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&o.configPath, "c", "server.yaml", "đường dẫn server.yaml")
 	fs.BoolVar(&o.insecurePlain, "insecure-plain", false, "CHỈ DÙNG TRÊN LAB: chuyển gói không mã hóa (tuần 1)")
 	fs.StringVar(&o.plainClientIP, "plain-client-ip", "", "IP ảo tĩnh của client ở chế độ plaintext (mặc định: địa chỉ .2 của dải mạng)")
+	fs.StringVar(&o.peersPath, "peers", "", "LAB: file thiết bị `<id> <publicKey> [IP tĩnh]` mỗi dòng (tới khi có store, TR-07)")
 	fs.BoolVar(&o.verbose, "v", false, "log chi tiết (debug)")
 	fs.BoolVar(&o.version, "version", false, "in phiên bản rồi thoát")
 	return o, fs.Parse(args)
@@ -89,7 +92,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 		return err
 	}
 	if !o.insecurePlain {
-		return errors.New("chế độ mã hóa chưa có (VU-07); trên lab hãy chạy với --insecure-plain")
+		return runEncrypted(ctx, cfg, o, log)
 	}
 	clientIP, err := plainClientIP(cfg, o.plainClientIP)
 	if err != nil {
