@@ -1,4 +1,3 @@
-// Package ipam: Cấp phát IP ảo (ipam.Allocator). Chủ: Trí.
-//
-// Xem CONVENTIONS.md và docs/plans/ trước khi sửa.
+// Package ipam cấp phát và thu hồi địa chỉ IP ảo trong dải VPN cho VeilNet.
+// Xem CONVENTIONS.md mục 4 để biết hợp đồng Allocator.
 package ipam
