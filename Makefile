@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)
 LDFLAGS := -X github.com/MinhVu309/veilnet-vpn/internal/config.Version=$(VERSION)
 
-.PHONY: build test lint fmt cover vuln ci run-server e2e clean
+.PHONY: build test lint fmt cover vuln ci run-server e2e release-local clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/ ./cmd/veilnet-server ./cmd/veilnet
@@ -39,5 +39,22 @@ run-server: build
 e2e:
 	go test -tags e2e -count=1 -v ./test/e2e/...
 
+# Build thử bộ binary phát hành vào dist/ (VU-13), giống release.yml nhưng không nén.
+# Không tạo tag/release. Windows: chỉ client (server cần TUN Linux).
+#   make release-local                 # VERSION = git describe
+#   make release-local VERSION=v1.0.0  # ép version khi build thử
+DIST := dist
+RELEASE_LDFLAGS := -s -w $(LDFLAGS)
+SHA256 := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
+
+release-local:
+	rm -rf $(DIST) && mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-server-linux-amd64 ./cmd/veilnet-server
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-linux-amd64 ./cmd/veilnet
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-windows-amd64.exe ./cmd/veilnet
+	cd $(DIST) && $(SHA256) veilnet-* > SHA256SUMS
+	@echo "Version: $(VERSION)"
+	@ls -l $(DIST)
+
 clean:
-	rm -rf bin/
+	rm -rf bin/ $(DIST)/
