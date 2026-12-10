@@ -44,6 +44,10 @@ type dataCipher struct {
 	replay      ReplayWindow
 	sendAEAD    stdcipher.AEAD
 	recvAEAD    stdcipher.AEAD
+	// Nonce dựng sẵn trong struct (bảo vệ bởi mu) để lời gọi qua interface AEAD
+	// không buộc nonce cấp phát trên heap ở mỗi gói.
+	sendNonce [chacha20poly1305.NonceSize]byte
+	recvNonce [chacha20poly1305.NonceSize]byte
 }
 
 // NewCipher tạo cipher DATA cho một bộ khóa phiên.
@@ -62,10 +66,9 @@ func NewCipher(keys SessionKeys) (Cipher, error) {
 	}, nil
 }
 
-func dataNonce(counter uint64) [chacha20poly1305.NonceSize]byte {
-	var nonce [chacha20poly1305.NonceSize]byte
+// setNonce ghi nonce DATA: 4 byte 0 rồi counter little-endian 8 byte.
+func setNonce(nonce *[chacha20poly1305.NonceSize]byte, counter uint64) {
 	binary.LittleEndian.PutUint64(nonce[4:], counter)
-	return nonce
 }
 
 func (c *dataCipher) Seal(dst, plaintext []byte) (uint64, []byte, error) {
@@ -77,8 +80,8 @@ func (c *dataCipher) Seal(dst, plaintext []byte) (uint64, []byte, error) {
 	}
 
 	counter := c.sendCounter
-	nonce := dataNonce(counter)
-	out := c.sendAEAD.Seal(dst, nonce[:], plaintext, nil)
+	setNonce(&c.sendNonce, counter)
+	out := c.sendAEAD.Seal(dst, c.sendNonce[:], plaintext, nil)
 	c.sendCounter++
 	return counter, out, nil
 }
@@ -94,8 +97,8 @@ func (c *dataCipher) Open(dst []byte, counter uint64, ciphertext []byte) ([]byte
 		return nil, err
 	}
 
-	nonce := dataNonce(counter)
-	plaintext, err := c.recvAEAD.Open(dst, nonce[:], ciphertext, nil)
+	setNonce(&c.recvNonce, counter)
+	plaintext, err := c.recvAEAD.Open(dst, c.recvNonce[:], ciphertext, nil)
 	if err != nil {
 		return nil, ErrDecrypt
 	}
