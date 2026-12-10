@@ -64,12 +64,21 @@ type routerHarness struct {
 
 func startRouter(t *testing.T) *routerHarness {
 	t.Helper()
+	return startRouterWith(t, nil)
+}
+
+// startRouterWith cho phép chỉnh Manager (đồng hồ, timeout) trước khi Run.
+func startRouterWith(t *testing.T, setup func(*Manager)) *routerHarness {
+	t.Helper()
 	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := NewManager(&fakeAlloc{}, &fakeRecorder{}, nil)
 	hs := &fakeHandshaker{m: m, devices: map[byte]fakeDevice{'a': {"dev-a", ipA}, 'b': {"dev-b", ipB}}}
+	if setup != nil {
+		setup(m)
+	}
 	dev := newFakeTUN(1400)
 	r, err := NewRouter(conn, dev, m, hs, testNet, nil)
 	if err != nil {
