@@ -1,6 +1,6 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v1.0.1** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
+Phiên bản: **v1.0.2** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
@@ -288,7 +288,7 @@ Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng
 | REKEY_AFTER_TIME | 120 s | client khởi tạo handshake mới |
 | REKEY_AFTER_MESSAGES | 2^20 gói | như trên, theo số gói (để demo được) |
 | REJECT_AFTER_TIME | 180 s | khóa quá hạn, không dùng nữa |
-| REJECT_AFTER_MESSAGES | 2^64 − 2^13 − 1 gói | hết số gói thì `Seal` trả `ErrKeyExpired`. `Cipher` hiện chặn ở counter `2^64 − 1`; VI-07 đưa về giá trị này |
+| REJECT_AFTER_MESSAGES | 2^64 − 2^13 − 1 gói | counter ≥ giá trị này thì `Seal` và `Open` trả `ErrKeyExpired` (`Cipher` chặn theo số gói; theo thời gian thì người giữ phiên tự bỏ khóa, xem `crypto.KeyExpired`) |
 | HANDSHAKE_TIMESTAMP_SKEW | 120 s | cửa sổ timestamp INIT quanh đồng hồ server (mục 4.5) |
 | HANDSHAKE_RETRY | 5 s, tối đa 10 lần | client thử lại handshake |
 | REPLAY_WINDOW | 2048 | cửa sổ trượt chống phát lại gói DATA |
@@ -313,3 +313,4 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 | v1.0-rc | 10/12/2026 | VI-04: mục 4 viết đầy đủ (hằng số, thứ tự trộn khóa, MAC, khóa phiên, xử lý lỗi, retry, sơ đồ, test vector) |
 | v1.0 | 10/12/2026 | VU-06: chốt nội dung v1.0-rc không đổi gì, gắn tag `protocol-v1.0` |
 | v1.0.1 | 10/12/2026 | VI-05: làm rõ `lastTS` giữ qua `TimestampGuard`, `PeerLookup` chỉ trả `(deviceID, enabled, err)`. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
+| v1.0.2 | 10/12/2026 | VI-07: ghi đúng hiện trạng `REJECT_AFTER_MESSAGES` (`Cipher` đã chặn ở giá trị này). Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
