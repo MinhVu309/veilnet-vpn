@@ -6,4 +6,4 @@
 - App VPN có bố cục một cột cho cửa sổ hẹp và hai cột cho cửa sổ rộng. Hai trạng thái kết nối dùng cùng vị trí nút Bật/Tắt.
 - Navy `#0C1B4B` dùng cho thanh điều hướng và nền app, xanh băng hà `#62A7EA` dùng cho mục đang chọn và thao tác chính. Vàng chanh `#F2EA1E` dùng làm điểm nhấn trạng thái. Các màn hình sử dụng dữ liệu minh họa.
 
-Ảnh `01`–`10` xuất trực tiếp từ Figma. Ảnh `11`–`15` được dựng lại từ cùng bố cục để xem trong repo và có thể khác nhẹ về kiểu chữ. Figma là bản thiết kế gốc.
+Ảnh `01`–`10` xuất trực tiếp từ Figma. Ảnh `11`–`20` là bản xem trước. Ảnh 11–15 giữ bố cục gốc, với ảnh 12 đã đổi nút Ngắt phiên sang đỏ đậm. Ảnh 16–20 bổ sung lỗi đăng nhập, tạo người dùng, khóa thiết bị, client đang kết nối và client lỗi. Dự kiến đồng bộ các chỉnh sửa vào Figma và xuất lại PNG trước 21/12/2026, trước khi CU-04 sử dụng thiết kế.
