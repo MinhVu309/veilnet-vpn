@@ -106,7 +106,7 @@ func (t *transcript) mixKey(dh [32]byte) ([32]byte, error) {
 
 // seal mã hóa pt vào dst (độ dài phải đúng len(pt)+16) rồi trộn ciphertext vào h.
 func (t *transcript) seal(k [32]byte, pt, dst []byte) error {
-	ct, err := Seal(k, zeroNonce[:], t.h[:], pt)
+	ct, err := Seal(k, zeroNonce[:], t.h[:], pt) //nolint:gosec // nonce 0 hợp lệ: mỗi khóa handshake chỉ dùng một lần (protocol.md 4.1)
 	wipe(k[:])
 	if err != nil {
 		return err

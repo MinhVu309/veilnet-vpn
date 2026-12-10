@@ -69,7 +69,7 @@ type env struct {
 	enabled              bool
 	known                bool
 	guard                *MemoryTimestamps
-	lookupCalls, lookups atomic.Int32
+	lookups atomic.Int32
 }
 
 // newEnv dựng client và server với khóa cố định của test vector.
