@@ -1,4 +1,4 @@
-// Command veilnet runs the VeilNet client and key utilities.
+// Command veilnet chạy client VeilNet và công cụ khóa.
 package main
 
 import (
@@ -25,18 +25,18 @@ func run(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "up":
 		flags := flag.NewFlagSet("up", flag.ContinueOnError)
-		path := flags.String("c", "veilnet.yaml", "client configuration")
-		plain := flags.Bool("insecure-plain", false, "enable the unencrypted week-one lab tunnel")
+		path := flags.String("c", "veilnet.yaml", "tệp cấu hình client")
+		plain := flags.Bool("insecure-plain", false, "bật chế độ plaintext trong lab")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 {
-			return errors.New("unexpected positional arguments")
+			return errors.New("lệnh up không nhận đối số vị trí")
 		}
-		if !*plain {
-			return errors.New("week-one lab requires explicit --insecure-plain")
+		if *plain {
+			return client.RunPlain(ctx, *path)
 		}
-		return client.RunPlain(ctx, *path)
+		return client.RunEncrypted(ctx, *path)
 	case "genkey":
 		pair, err := veilnetcrypto.GenerateKeyPair()
 		if err != nil {
@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string) error {
 		_, err = fmt.Fprintln(os.Stdout, veilnetcrypto.EncodeKey(public))
 		return err
 	default:
-		return errors.New("usage: veilnet up -c veilnet.yaml --insecure-plain | genkey | pubkey")
+		return errors.New("cách dùng: veilnet up -c veilnet.yaml [--insecure-plain] | genkey | pubkey")
 	}
 }
 
