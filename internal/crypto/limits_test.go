@@ -198,12 +198,19 @@ func TestRekeyNoPacketLoss(t *testing.T) {
 		}
 		delivered++
 
-		if rekey > 2 && !KeyExpired(previous.created, clock.Add(RejectAfterTime)) {
-			t.Fatal("khóa previous phải hết hạn sau RejectAfterTime")
+		// Lúc chuyển khóa, khóa cũ đã đủ tuổi rekey nhưng chưa bị từ chối: gói đang bay mới còn mở được.
+		if age := clock.Sub(previous.created); age < RekeyAfterTime || KeyExpired(previous.created, clock) {
+			t.Fatalf("khóa cũ lúc rekey %d có tuổi %v, phải trong [%v, %v)", rekey, age, RekeyAfterTime, RejectAfterTime)
+		}
+		// Biên hết hạn tính từ thời điểm tạo thật của khóa cũ.
+		if KeyExpired(previous.created, previous.created.Add(RejectAfterTime-time.Second)) ||
+			!KeyExpired(previous.created, previous.created.Add(RejectAfterTime)) {
+			t.Fatal("biên RejectAfterTime của khóa cũ sai")
 		}
 	}
+	// Kiểm tra an toàn: mọi gói rớt đã làm t.Fatal ngay ở trên, nên đây không phải số liệu đo.
 	if delivered != sent {
-		t.Fatalf("mất gói: gửi %d, nhận %d", sent, delivered)
+		t.Fatalf("lệch đếm: gửi %d, nhận %d", sent, delivered)
 	}
 }
 
