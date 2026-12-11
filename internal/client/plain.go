@@ -79,7 +79,7 @@ func sendPackets(dst io.Writer, src io.Reader, mtu int) error {
 		}
 		clear(payload[n : n+protocol.TagLen])
 		msg := protocol.Data{Counter: counter, Ciphertext: payload[:n+protocol.TagLen]}
-		if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil {
+		if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil && !isTemporaryUDPError(err) {
 			return fmt.Errorf("gửi DATA plaintext: %w", err)
 		}
 		counter++
@@ -91,6 +91,9 @@ func receivePackets(dst io.Writer, src io.Reader, mtu int) error {
 	var zeroTag [protocol.TagLen]byte
 	for {
 		n, err := src.Read(buf)
+		if isTemporaryUDPError(err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("nhận DATA plaintext: %w", err)
 		}

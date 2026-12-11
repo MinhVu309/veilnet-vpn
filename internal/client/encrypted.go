@@ -17,6 +17,11 @@ import (
 	"github.com/MinhVu309/veilnet-vpn/internal/tun"
 )
 
+// ErrDisconnected báo server yêu cầu kết thúc phiên hiện tại.
+var ErrDisconnected = errors.New("server đã ngắt phiên VeilNet")
+
+const maxEncryptedMTU = 1500
+
 type session struct {
 	localIndex, peerIndex uint32
 	cipher                veilcrypto.Cipher
@@ -39,16 +44,24 @@ func RunEncrypted(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("kết nối UDP: %w", err)
 	}
+	return runEncryptedConn(ctx, conn, cfg.Interface.Name, veilcrypto.NewInitiator(pair, serverKey), tun.OpenIPv4, 5*time.Second, 10)
+}
+
+// runEncryptedConn sở hữu conn và mở TUN sau khi xác thực và xác nhận phiên.
+func runEncryptedConn(ctx context.Context, conn net.Conn, name string, initiator *veilcrypto.Initiator,
+	openTUN func(string, int, netip.Prefix) (tun.Device, error), interval time.Duration, attempts int,
+) error {
 	defer func() { _ = conn.Close() }()
-	s, err := handshake(ctx, conn, veilcrypto.NewInitiator(pair, serverKey), 5*time.Second, 10)
+	s, err := handshake(ctx, conn, initiator, interval, attempts)
 	if err != nil {
 		return err
 	}
 	prefix := netip.PrefixFrom(s.config.VirtualIP, int(s.config.PrefixLen))
-	dev, err := tun.OpenIPv4(cfg.Interface.Name, int(s.config.MTU), prefix)
+	dev, err := openTUN(name, int(s.config.MTU), prefix)
 	if err != nil {
 		return fmt.Errorf("mở TUN cho phiên mã hóa: %w", err)
 	}
+	// TODO(VH-05): gửi DATA DISCONNECT khi Ctrl+C hoặc down, trước khi đóng UDP.
 	return runPumps(ctx, dev, conn,
 		func() error { return s.send(conn, dev, dev.MTU()) },
 		func() error { return s.receive(dev, conn, dev.MTU()) })
@@ -85,12 +98,16 @@ func handshake(ctx context.Context, conn net.Conn, initiator *veilcrypto.Initiat
 		if err := ctx.Err(); err != nil {
 			return session{}, err
 		}
-		if err := writePacket(conn, init.AppendTo(nil)); err != nil {
+		if err := writePacket(conn, init.AppendTo(nil)); err != nil && !isTemporaryUDPError(err) {
 			return session{}, fmt.Errorf("gửi HANDSHAKE_INIT: %w", err)
 		}
 		for ctx.Err() == nil {
 			n, err := conn.Read(buf)
 			if err != nil {
+				if isTemporaryUDPError(err) {
+					// ICMP port-unreachable không kết thúc lần chờ RESP hiện tại.
+					continue
+				}
 				if !errors.Is(err, os.ErrDeadlineExceeded) {
 					return session{}, fmt.Errorf("đọc HANDSHAKE_RESP: %w", err)
 				}
@@ -105,15 +122,27 @@ func handshake(ctx context.Context, conn net.Conn, initiator *veilcrypto.Initiat
 			if err != nil {
 				continue
 			}
+			if cfg.MTU > maxEncryptedMTU {
+				keys.Zero()
+				return session{}, fmt.Errorf("MTU %d do server cấp vượt giới hạn %d", cfg.MTU, maxEncryptedMTU)
+			}
 			cipher, err := veilcrypto.NewCipher(keys)
 			keys.Zero()
 			if err != nil {
 				return session{}, fmt.Errorf("tạo bộ mã hóa phiên: %w", err)
 			}
+			s := session{index, resp.SenderIndex, cipher, cfg}
+			// DATA đầu tiên xác nhận khóa và cho server chuyển next thành current.
+			if err := s.writeData(conn, nil, nil, nil); err != nil {
+				if isTemporaryUDPError(err) {
+					continue
+				}
+				return session{}, fmt.Errorf("xác nhận phiên: %w", err)
+			}
 			if err := conn.SetDeadline(time.Time{}); err != nil {
 				return session{}, fmt.Errorf("xóa hạn bắt tay: %w", err)
 			}
-			return session{index, resp.SenderIndex, cipher, cfg}, nil
+			return s, nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -134,15 +163,23 @@ func (s session) send(dst io.Writer, src io.Reader, mtu int) error {
 		if err != nil {
 			return fmt.Errorf("đọc TUN: %w", err)
 		}
-		counter, sealed, err := s.cipher.Seal(ciphertext[:0], packet[:n])
-		if err != nil {
-			return fmt.Errorf("mã hóa DATA: %w", err)
-		}
-		msg := protocol.Data{ReceiverIndex: s.peerIndex, Counter: counter, Ciphertext: sealed}
-		if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil {
-			return fmt.Errorf("gửi DATA: %w", err)
+		if err := s.writeData(dst, packet[:n], ciphertext, frame); err != nil && !isTemporaryUDPError(err) {
+			return err
 		}
 	}
+}
+
+// writeData mã hóa một gói IP hoặc thông điệp điều khiển qua cùng bộ đếm phiên.
+func (s session) writeData(dst io.Writer, packet, ciphertext, frame []byte) error {
+	counter, sealed, err := s.cipher.Seal(ciphertext[:0], packet)
+	if err != nil {
+		return fmt.Errorf("mã hóa DATA: %w", err)
+	}
+	msg := protocol.Data{ReceiverIndex: s.peerIndex, Counter: counter, Ciphertext: sealed}
+	if err := writePacket(dst, msg.AppendTo(frame[:0])); err != nil {
+		return fmt.Errorf("gửi DATA: %w", err)
+	}
+	return nil
 }
 
 func (s session) receive(dst io.Writer, src io.Reader, mtu int) error {
@@ -150,6 +187,9 @@ func (s session) receive(dst io.Writer, src io.Reader, mtu int) error {
 	packet := make([]byte, 0, mtu)
 	for {
 		n, err := src.Read(frame)
+		if isTemporaryUDPError(err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("nhận DATA: %w", err)
 		}
@@ -165,8 +205,8 @@ func (s session) receive(dst io.Writer, src io.Reader, mtu int) error {
 		if err != nil || len(opened) == 0 {
 			continue
 		}
-		if len(opened) == 2 && opened[0] == 0 && opened[1] == 1 {
-			return errors.New("server đã ngắt phiên VeilNet")
+		if len(opened) >= 2 && opened[0] == 0 && opened[1] == 1 {
+			return ErrDisconnected
 		}
 		if opened[0]>>4 != 4 || len(opened) < 20 {
 			continue

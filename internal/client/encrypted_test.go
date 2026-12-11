@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -78,8 +79,11 @@ func TestEncryptedHandshake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			frame := m.(*protocol.Data)
-			if bytes.Contains(frame.Ciphertext, ip) || frame.ReceiverIndex != s.peerIndex {
+			frame, ok := m.(*protocol.Data)
+			if !ok {
+				t.Fatalf("kiểu gói gửi: %T, cần DATA", m)
+			}
+			if bytes.Contains(frame.Ciphertext, ip) || frame.ReceiverIndex != s.peerIndex || frame.Counter != 1 {
 				t.Fatal("sai DATA gửi")
 			}
 			decrypted, err := reply.cipher.Open(nil, frame.Counter, frame.Ciphertext)
@@ -93,7 +97,12 @@ func TestEncryptedHandshake(t *testing.T) {
 			data := (&protocol.Data{ReceiverIndex: s.localIndex, Counter: c, Ciphertext: sealed}).AppendTo(nil)
 			bad := bytes.Clone(data)
 			bad[len(bad)-1] ^= 1
-			input := [][]byte{bad, data, data}
+			kickCounter, kickPayload, err := reply.cipher.Seal(nil, []byte{0, 1, 8})
+			if err != nil {
+				t.Fatal(err)
+			}
+			kick := (&protocol.Data{ReceiverIndex: s.localIndex, Counter: kickCounter, Ciphertext: kickPayload}).AppendTo(nil)
+			input := [][]byte{bad, data, data, kick}
 			var received bytes.Buffer
 			err = s.receive(&received, packetReader(func(b []byte) (int, error) {
 				if len(input) == 0 {
@@ -103,7 +112,7 @@ func TestEncryptedHandshake(t *testing.T) {
 				input = input[1:]
 				return n, nil
 			}), 1320)
-			if !errors.Is(err, io.EOF) || !bytes.Equal(received.Bytes(), ip) {
+			if !errors.Is(err, ErrDisconnected) || !bytes.Equal(received.Bytes(), ip) {
 				t.Fatal("sai xác thực hoặc chống phát lại chiều nhận")
 			}
 		})
@@ -125,7 +134,11 @@ func respondOnPipe(conn net.Conn, r *veilcrypto.Responder, cfg protocol.TunnelCo
 	if err != nil {
 		return nil, err
 	}
-	pending, err := r.ConsumeInit(msg.(*protocol.HandshakeInit))
+	init, ok := msg.(*protocol.HandshakeInit)
+	if !ok {
+		return nil, fmt.Errorf("kiểu gói bắt tay: %T, cần INIT", msg)
+	}
+	pending, err := r.ConsumeInit(init)
 	if err != nil {
 		return nil, err
 	}
@@ -137,5 +150,32 @@ func respondOnPipe(conn net.Conn, r *veilcrypto.Responder, cfg protocol.TunnelCo
 	if err := writePacket(conn, resp.AppendTo(nil)); err != nil {
 		return nil, err
 	}
-	return veilcrypto.NewCipher(keys)
+	cipher, err := veilcrypto.NewCipher(keys)
+	if err != nil {
+		return nil, err
+	}
+	n, err = conn.Read(buf)
+	if err != nil {
+		return nil, err
+	}
+	return cipher, checkConfirmation(cipher, resp.SenderIndex, buf[:n])
+}
+
+func checkConfirmation(cipher veilcrypto.Cipher, peerIndex uint32, packet []byte) error {
+	msg, err := protocol.Decode(packet)
+	if err != nil {
+		return err
+	}
+	data, ok := msg.(*protocol.Data)
+	if !ok || data.ReceiverIndex != peerIndex || data.Counter != 0 {
+		return fmt.Errorf("gói đầu tiên là %T, cần DATA với receiver_idx %d, counter 0", msg, peerIndex)
+	}
+	plain, err := cipher.Open(nil, data.Counter, data.Ciphertext)
+	if err != nil {
+		return err
+	}
+	if len(plain) != 0 {
+		return errors.New("DATA xác nhận phải rỗng")
+	}
+	return nil
 }
