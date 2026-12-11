@@ -48,6 +48,7 @@ func RunEncrypted(ctx context.Context, path string) error {
 }
 
 // runEncryptedConn sở hữu conn và mở TUN sau khi xác thực và xác nhận phiên.
+// TODO(VH-07): bắt tay lại khi server khởi động lại giữa phiên.
 func runEncryptedConn(ctx context.Context, conn net.Conn, name string, initiator *veilcrypto.Initiator,
 	openTUN func(string, int, netip.Prefix) (tun.Device, error), interval time.Duration, attempts int,
 ) error {
