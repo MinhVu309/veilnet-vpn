@@ -32,25 +32,25 @@ const (
 // bufSize đủ cho một datagram UDP lớn nhất cộng overhead DATA.
 const bufSize = maxUDPPacket + protocol.MaxDataOverhead
 
-// HandshakeResult là kết quả một INIT hợp lệ.
+// HandshakeResult là kết quả một INIT hợp lệ. Router gọi đúng một trong hai
+// hàm Complete hoặc Abort.
 type HandshakeResult struct {
 	DeviceID  string
 	VirtualIP netip.Addr
 	PeerIndex uint32 // sender_idx của client trong INIT
-	Keys      crypto.SessionKeys
-	// Response dựng gói RESP với sender_idx = localIndex do bảng phiên cấp.
-	Response func(localIndex uint32) ([]byte, error)
+	// Complete dựng gói RESP với sender_idx = localIndex (bảng phiên giữ trước)
+	// và trả khóa phiên. Khóa phụ thuộc localIndex nên chỉ có sau bước này.
+	Complete func(localIndex uint32) (resp []byte, keys crypto.SessionKeys, err error)
+	// Abort hủy handshake bỏ ngang (xóa transcript). Có thể nil.
+	Abort func()
 }
 
 // Handshaker xử lý HANDSHAKE_INIT theo docs/protocol.md mục 4.5: kiểm mac1,
-// giải c_pub, tra thiết bị (gọi Manager.HandshakeAllowed ở bước 5), kiểm
-// timestamp, cấp IP ảo.
-//
-// TODO(VU-07): cài thật bằng crypto.Responder (VI-05) + store.DeviceStore
-// (TR-04) + ipam.Allocator (TR-03) khi ba phần đó vào main. Hiện chỉ có fake
-// trong test.
+// giới hạn tốc độ theo IP nguồn, giải c_pub, tra thiết bị (gọi
+// Manager.HandshakeAllowed ở bước 5), kiểm timestamp, cấp IP ảo.
+// CryptoHandshaker là bản thật.
 type Handshaker interface {
-	ConsumeInit(ctx context.Context, init *protocol.HandshakeInit) (HandshakeResult, error)
+	ConsumeInit(ctx context.Context, init *protocol.HandshakeInit, from netip.AddrPort) (HandshakeResult, error)
 }
 
 // Router chuyển gói giữa UDP và TUN cho nhiều phiên mã hóa (VU-07, VU-08).
@@ -164,33 +164,44 @@ func (r *Router) handleUDP(ctx context.Context, b []byte, from netip.AddrPort) e
 	}
 }
 
-func (r *Router) handleInit(ctx context.Context, m *protocol.HandshakeInit, from netip.AddrPort) error {
+func (r *Router) handleInit(ctx context.Context, m *protocol.HandshakeInit, from netip.AddrPort) (err error) {
 	if r.hs == nil {
 		return ErrNoHandshaker
 	}
-	res, err := r.hs.ConsumeInit(ctx, m)
+	res, err := r.hs.ConsumeInit(ctx, m, from)
 	if err != nil {
 		return fmt.Errorf("INIT: %w", err)
 	}
-	defer res.Keys.Zero()
+	idx := r.mgr.Table.Reserve()
+	defer func() {
+		if err != nil { // bỏ ngang: trả chỉ số, xóa transcript, trả IP nếu chưa có phiên
+			r.mgr.Table.Unreserve(idx)
+			if res.Abort != nil {
+				res.Abort()
+			}
+			r.mgr.abortHandshake(res.DeviceID)
+		}
+	}()
 	if !r.network.Contains(res.VirtualIP) || res.VirtualIP == r.serverIP {
 		return fmt.Errorf("INIT: IP ảo %s ngoài dải", res.VirtualIP)
 	}
-	c, err := crypto.NewCipher(res.Keys)
-	if err != nil {
-		return fmt.Errorf("INIT: %w", err)
-	}
-	kp, err := r.mgr.InstallNext(res.DeviceID, res.VirtualIP, res.PeerIndex, c)
-	if err != nil {
-		return fmt.Errorf("INIT: %w", err)
-	}
-	resp, err := res.Response(kp.LocalIndex)
+	resp, keys, err := res.Complete(idx)
 	if err != nil {
 		return fmt.Errorf("RESP: %w", err)
 	}
+	defer keys.Zero()
+	c, err := crypto.NewCipher(keys)
+	if err != nil {
+		return fmt.Errorf("INIT: %w", err)
+	}
+	if _, err := r.mgr.InstallReserved(idx, res.DeviceID, res.VirtualIP, res.PeerIndex, c); err != nil {
+		return fmt.Errorf("INIT: %w", err)
+	}
 	// RESP về IP nguồn của INIT; endpoint phiên chỉ đổi khi có DATA hợp lệ (mục 4.4).
-	if _, err := r.conn.WriteTo(resp, net.UDPAddrFromAddrPort(from)); err != nil {
-		return fmt.Errorf("gửi RESP: %w", err)
+	// Gửi lỗi thì phiên next vẫn nằm đó tới khi hết hạn; client sẽ thử lại.
+	if _, werr := r.conn.WriteTo(resp, net.UDPAddrFromAddrPort(from)); werr != nil {
+		r.drop("RESP", werr)
+		return nil
 	}
 	r.log.Debug("handshake", "device", res.DeviceID, "ip", res.VirtualIP)
 	return nil
@@ -200,6 +211,11 @@ func (r *Router) handleData(m *protocol.Data, from netip.AddrPort) error {
 	kp, s, ok := r.mgr.Table.Lookup(m.ReceiverIndex)
 	if !ok {
 		return ErrUnknownIndex
+	}
+	// Khóa quá REJECT_AFTER_TIME: bỏ trước khi Open (rẻ hơn), không xác nhận,
+	// không học endpoint. Vòng quét Expire sẽ gỡ keypair này khỏi bảng.
+	if kp.Expired(r.mgr.now()) {
+		return fmt.Errorf("DATA từ %s: %w", s.DeviceID, crypto.ErrKeyExpired)
 	}
 	buf := r.getBuf()
 	defer r.putBuf(buf)
@@ -288,6 +304,11 @@ func (r *Router) seal(s *Session, kp *Keypair, pkt []byte) error {
 }
 
 func (r *Router) send(s *Session, kp *Keypair, plaintext []byte) error {
+	// Không Seal bằng khóa quá REJECT_AFTER_TIME (áp cho cả TUN→UDP, chuyển
+	// client↔client và DISCONNECT). Client phải rekey trước mốc này.
+	if kp.Expired(r.mgr.now()) {
+		return fmt.Errorf("Seal cho %s: %w", s.DeviceID, crypto.ErrKeyExpired)
+	}
 	ep, ok := s.Endpoint()
 	if !ok {
 		return ErrNoEndpoint
@@ -296,6 +317,8 @@ func (r *Router) send(s *Session, kp *Keypair, plaintext []byte) error {
 	defer r.putBuf(buf)
 	// Seal ghi ciphertext ngay sau 16 byte header để trống, rồi điền header
 	// (counter chỉ biết sau Seal) vào chỗ đó, không sao chép thêm.
+	// Seal trả crypto.ErrKeyExpired khi counter chạm REJECT_AFTER_MESSAGES:
+	// bỏ gói như mọi lỗi khác, chờ client rekey.
 	ctr, out, err := kp.Cipher.Seal((*buf)[:protocol.DataHeaderLen], plaintext)
 	if err != nil {
 		return fmt.Errorf("Seal cho %s: %w", s.DeviceID, err)

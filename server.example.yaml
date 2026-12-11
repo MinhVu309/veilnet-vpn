@@ -4,4 +4,6 @@ tun: { name: veilnet0, mtu: 1400 }
 network: 10.8.0.0/24
 dns: 1.1.1.1
 db: /var/lib/veilnet/veilnet.db
+# Giới hạn INIT (mặc định như dưới); globalRate/globalBurst = 0 thì tắt giới hạn tổng.
+initLimit: { rate: 1, burst: 5, globalRate: 500, globalBurst: 1000 }
 admin: { listen: [10.8.0.1:8080, 127.0.0.1:8080] }

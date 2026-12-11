@@ -20,6 +20,7 @@ Nhóm: Vũ (nhóm trưởng), Việt, Vĩnh, Trí, Cường.
 | `docs/architecture.md` | Kiến trúc (VU-02) |
 | `docs/protocol.md` | Đặc tả giao thức (VU-03, VI-04) |
 | `docs/decisions.md` | Nhật ký quyết định D-xx |
+| `docs/release.md` | Quy trình đóng băng và phát hành v1.0.0 (VU-13) |
 
 Tiến độ và phân công: Google Sheet của nhóm (tab Công việc).
 

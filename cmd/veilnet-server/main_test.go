@@ -35,9 +35,9 @@ func TestRunVersionAndHelp(t *testing.T) {
 	}
 }
 
-func TestRunRequiresInsecurePlain(t *testing.T) {
+func TestRunEncryptedNeedsKey(t *testing.T) {
 	err := run(context.Background(), []string{"-c", writeConfig(t)}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "--insecure-plain") {
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "khóa riêng") {
 		t.Fatalf("err = %v", err)
 	}
 }

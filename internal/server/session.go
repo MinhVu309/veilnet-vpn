@@ -25,10 +25,20 @@ type Keypair struct {
 	LocalIndex uint32 // byIndex trỏ vào đây
 	PeerIndex  uint32 // receiver_idx server ghi vào gói DATA gửi client
 	Cipher     crypto.Cipher
-	CreatedAt  time.Time
+	// CreatedAt là lúc server cài keypair (InstallNext/InstallReserved theo
+	// đồng hồ của Manager), dùng để so với REJECT_AFTER_TIME. Server dựng
+	// khóa ngay trước khi cài nên mốc này trễ hơn SessionKeys.CreatedAt không
+	// đáng kể, nhưng theo đồng hồ tiêm được nên test được.
+	CreatedAt time.Time
 
 	sess     *Session
 	lastRecv atomic.Int64 // unix nano của gói DATA hợp lệ gần nhất
+}
+
+// Expired cho biết khóa đã quá REJECT_AFTER_TIME tại now: không Seal, không
+// Open bằng nó nữa (docs/protocol.md mục 5).
+func (kp *Keypair) Expired(now time.Time) bool {
+	return crypto.KeyExpired(kp.CreatedAt, now)
 }
 
 // Session là trạng thái của một thiết bị: tối đa một keypair current, một
@@ -69,6 +79,7 @@ type Table struct {
 	byIndex  map[uint32]*Keypair
 	byIP     map[netip.Addr]*Session
 	byDevice map[string]*Session
+	reserved map[uint32]struct{} // chỉ số đã giữ cho handshake đang dựng RESP
 	randU32  func() uint32
 }
 
@@ -78,6 +89,7 @@ func NewTable() *Table {
 		byIndex:  make(map[uint32]*Keypair),
 		byIP:     make(map[netip.Addr]*Session),
 		byDevice: make(map[string]*Session),
+		reserved: make(map[uint32]struct{}),
 		randU32:  randomIndex,
 	}
 }
@@ -92,7 +104,9 @@ func randomIndex() uint32 {
 func (t *Table) newIndexLocked() uint32 {
 	for {
 		idx := t.randU32()
-		if _, used := t.byIndex[idx]; idx != 0 && !used {
+		_, used := t.byIndex[idx]
+		_, held := t.reserved[idx]
+		if idx != 0 && !used && !held {
 			return idx
 		}
 	}
@@ -102,6 +116,31 @@ func (t *Table) newIndexLocked() uint32 {
 // keypair đó (LocalIndex dùng làm sender_idx của RESP). next cũ (nếu có) bị
 // thay. byIP và endpoint chưa đổi tới khi Confirm.
 func (t *Table) InstallNext(deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher, now time.Time) (*Keypair, error) {
+	return t.InstallReserved(0, deviceID, vip, peerIndex, c, now)
+}
+
+// Reserve giữ trước một chỉ số cục bộ cho handshake: khóa phiên phụ thuộc
+// sender_idx của RESP nên phải biết chỉ số trước khi dựng RESP. Gói DATA tới
+// chỉ số đang giữ không khớp phiên nào. Dùng xong gọi InstallReserved hoặc
+// Unreserve.
+func (t *Table) Reserve() uint32 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	idx := t.newIndexLocked()
+	t.reserved[idx] = struct{}{}
+	return idx
+}
+
+// Unreserve trả lại chỉ số đã giữ mà không dùng.
+func (t *Table) Unreserve(idx uint32) {
+	t.mu.Lock()
+	delete(t.reserved, idx)
+	t.mu.Unlock()
+}
+
+// InstallReserved như InstallNext nhưng dùng chỉ số idx đã Reserve (idx = 0
+// thì chọn chỉ số mới). Lỗi thì idx vẫn còn giữ, người gọi phải Unreserve.
+func (t *Table) InstallReserved(idx uint32, deviceID string, vip netip.Addr, peerIndex uint32, c crypto.Cipher, now time.Time) (*Keypair, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if s, ok := t.byIP[vip]; ok && s.DeviceID != deviceID {
@@ -116,7 +155,11 @@ func (t *Table) InstallNext(deviceID string, vip netip.Addr, peerIndex uint32, c
 	if s.next != nil {
 		delete(t.byIndex, s.next.LocalIndex)
 	}
-	kp := &Keypair{LocalIndex: t.newIndexLocked(), PeerIndex: peerIndex, Cipher: c, CreatedAt: now, sess: s}
+	if idx == 0 {
+		idx = t.newIndexLocked()
+	}
+	delete(t.reserved, idx)
+	kp := &Keypair{LocalIndex: idx, PeerIndex: peerIndex, Cipher: c, CreatedAt: now, sess: s}
 	kp.lastRecv.Store(now.UnixNano())
 	s.next = kp
 	s.lastHandshake = now
@@ -211,26 +254,31 @@ func (t *Table) removeLocked(s *Session) {
 	delete(t.byDevice, s.DeviceID)
 }
 
-// Expire hủy keypair không nhận được gói hợp lệ nào trong timeout. Thiết bị
-// không còn current lẫn next bị xóa hẳn và được trả về để giải phóng IP.
+// Expire hủy keypair không nhận được gói hợp lệ nào trong timeout hoặc đã
+// quá REJECT_AFTER_TIME tính từ CreatedAt (áp cho cả current, previous, next).
+// Thiết bị không còn current lẫn next bị xóa hẳn và được trả về để giải phóng
+// IP. Chỉ client khởi tạo rekey: client đúng giao thức đã rekey ở 120 s nên
+// tới 180 s đã có current mới; không rekey thì mất phiên như timeout.
 func (t *Table) Expire(now time.Time, timeout time.Duration) []*Session {
 	deadline := now.Add(-timeout).UnixNano()
-	stale := func(kp *Keypair) bool { return kp != nil && kp.lastRecv.Load() < deadline }
+	dead := func(kp *Keypair) bool {
+		return kp != nil && (kp.lastRecv.Load() < deadline || kp.Expired(now))
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var gone []*Session
 	for _, s := range t.byDevice {
-		if stale(s.next) {
+		if dead(s.next) {
 			delete(t.byIndex, s.next.LocalIndex)
 			s.next = nil
 		}
-		// Khóa cũ giữ lại sau rekey để nhận gói đến trễ; im lặng quá hạn thì
-		// bỏ. TODO(VI-07): thêm giới hạn REJECT_AFTER_TIME theo CreatedAt.
-		if stale(s.previous) {
+		// Khóa cũ giữ lại sau rekey để nhận gói đến trễ; im lặng quá hạn
+		// hoặc quá REJECT_AFTER_TIME thì bỏ.
+		if dead(s.previous) {
 			delete(t.byIndex, s.previous.LocalIndex)
 			s.previous = nil
 		}
-		if stale(s.current) {
+		if dead(s.current) {
 			delete(t.byIndex, s.current.LocalIndex)
 			s.current = nil
 		}

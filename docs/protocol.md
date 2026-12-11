@@ -1,6 +1,6 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v1.0** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
+Phiên bản: **v1.0.2** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
@@ -200,7 +200,7 @@ HKDF ở bước này dùng `salt = ck`, IKM rỗng (0 byte), `info` rỗng.
    - qua hết thì ghi `lastTS = timestamp`.
 8. Cấp IP, tạo RESP, tạo phiên `next` (4.4).
 
-**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `Responder` lấy giá trị qua `PeerLookup` và thực hiện bước 7 qua thao tác nguyên tử của bảng này; chữ ký cụ thể (ví dụ hàm so sánh-rồi-ghi trả `bool`) do VI-05 và VU-07 chốt.
+**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `PeerLookup` chỉ trả `(deviceID, enabled, err)`. `Responder` thực hiện bước 7 qua `TimestampGuard.Advance(deviceID, ts, now)`, một thao tác so sánh-rồi-ghi nguyên tử theo thiết bị (`internal/crypto`, bản trong bộ nhớ là `MemoryTimestamps`); server có thể thay bằng bản khác nếu giữ đúng ngữ nghĩa này.
 
 **Rủi ro của `lastTS` chỉ trong bộ nhớ.** Mất `lastTS` khi server khởi động lại (cùng cách WireGuard) thì INIT cũ bị phát lại vẫn được nhận. Kẻ phát lại không có `e` nên không giải được RESP hay DATA, nhưng vẫn có thể: (1) tạo `next` rồi chờ; tuy `next` chưa đổi endpoint nhờ quy tắc 4.4, nó vẫn chiếm IP; (2) nếu INIT bắt được mang timestamp tương lai thì đẩy `lastTS` lên cao khiến client thật bị khóa ngoài; (3) phát lại hàng loạt gây tốn DH và làm bẩn lịch sử phiên (`RecordSessionStart`).
 
@@ -288,7 +288,7 @@ Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng
 | REKEY_AFTER_TIME | 120 s | client khởi tạo handshake mới |
 | REKEY_AFTER_MESSAGES | 2^20 gói | như trên, theo số gói (để demo được) |
 | REJECT_AFTER_TIME | 180 s | khóa quá hạn, không dùng nữa |
-| REJECT_AFTER_MESSAGES | 2^64 − 2^13 − 1 gói | hết số gói thì `Seal` trả `ErrKeyExpired`. `Cipher` hiện chặn ở counter `2^64 − 1`; VI-07 đưa về giá trị này |
+| REJECT_AFTER_MESSAGES | 2^64 − 2^13 − 1 gói | counter ≥ giá trị này thì `Seal` và `Open` trả `ErrKeyExpired` (`Cipher` chặn theo số gói; theo thời gian thì người giữ phiên tự bỏ khóa, xem `crypto.KeyExpired`) |
 | HANDSHAKE_TIMESTAMP_SKEW | 120 s | cửa sổ timestamp INIT quanh đồng hồ server (mục 4.5) |
 | HANDSHAKE_RETRY | 5 s, tối đa 10 lần | client thử lại handshake |
 | REPLAY_WINDOW | 2048 | cửa sổ trượt chống phát lại gói DATA |
@@ -312,3 +312,5 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 | v0.1 | 09/12/2026 | Bản nháp từ CONVENTIONS mục 3: offset từng trường, TunnelConfig, chế độ plaintext tuần 1 và biểu diễn khóa base64 |
 | v1.0-rc | 10/12/2026 | VI-04: mục 4 viết đầy đủ (hằng số, thứ tự trộn khóa, MAC, khóa phiên, xử lý lỗi, retry, sơ đồ, test vector) |
 | v1.0 | 10/12/2026 | VU-06: chốt nội dung v1.0-rc không đổi gì, gắn tag `protocol-v1.0` |
+| v1.0.1 | 10/12/2026 | VI-05: làm rõ `lastTS` giữ qua `TimestampGuard`, `PeerLookup` chỉ trả `(deviceID, enabled, err)`. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
+| v1.0.2 | 10/12/2026 | VI-07: ghi đúng hiện trạng `REJECT_AFTER_MESSAGES` (`Cipher` đã chặn ở giá trị này). Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
