@@ -1,6 +1,6 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v1.0.2** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
+Phiên bản: **v1.0.3** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
@@ -297,13 +297,9 @@ Vector sinh bằng mã tạm theo đúng các bước trên (hai phía cho cùng
 
 TUN mặc định **1400**: 1500 − 20 (IPv4) − 8 (UDP) − 32 (overhead DATA) − dư cho PPPoE/đường hầm khác. Server bật MSS clamp trong NAT (TR-02).
 
-## 7. Chế độ thô `--insecure-plain` (chỉ tuần 1, xóa ở VU-07)
+## 7. Chế độ thô `--insecure-plain` (đã bỏ ở VU-07)
 
-Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
-- Không có INIT/RESP. Client có IP ảo tĩnh (mặc định `10.8.0.2`, server `--plain-client-ip` để đổi).
-- Chỉ dùng gói **DATA** với bố cục ở mục 2.4, nhưng **ciphertext = gói IP ‖ 16 byte 0** (tag giả, không mã hóa). Bên nhận phải kiểm 16 byte cuối đều bằng 0.
-- `receiver_idx = 0`; counter vẫn tăng dần như thường.
-- Server học endpoint của client từ gói DATA hợp lệ gần nhất (kể cả keepalive) và chỉ chấp nhận gói có IP nguồn = IP client.
+Chế độ này chỉ dùng ở mốc M1 (gói DATA với tag giả 16 byte 0, chưa có handshake). Server đã bỏ ở VU-07; cờ `--insecure-plain` còn sót ở client sẽ bỏ trong việc của Vĩnh. Mọi gói DATA hợp lệ đều phải mã hóa theo mục 2.4 và mục 4.
 
 ## 8. Lịch sử phiên bản
 
@@ -314,3 +310,4 @@ Dùng cho mốc M1 (VU-05, VH-03) khi chưa có handshake:
 | v1.0 | 10/12/2026 | VU-06: chốt nội dung v1.0-rc không đổi gì, gắn tag `protocol-v1.0` |
 | v1.0.1 | 10/12/2026 | VI-05: làm rõ `lastTS` giữ qua `TimestampGuard`, `PeerLookup` chỉ trả `(deviceID, enabled, err)`. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
 | v1.0.2 | 10/12/2026 | VI-07: ghi đúng hiện trạng `REJECT_AFTER_MESSAGES` (`Cipher` đã chặn ở giá trị này). Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
+| v1.0.3 | 12/12/2026 | VU-07: bỏ chế độ thô `--insecure-plain` ở server, mục 7 chỉ còn ghi chú. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |

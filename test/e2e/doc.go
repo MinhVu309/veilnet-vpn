@@ -8,10 +8,10 @@
 //
 //	sudo env "PATH=$PATH" make e2e
 //
-// Kịch bản hiện có: TestPlainPing (M1, --insecure-plain),
-// TestEncryptedTwoClients (M2: handshake mã hóa, 2 client, ping chéo, kiểm
-// payload không lộ trên dây bằng tcpdump nếu có), TestKick (kick/disable cắt
-// ≤ 2 s), TestRekey (rekey mỗi 2 s khi ping liên tục, mất ≤ 1 gói),
+// Kịch bản hiện có: TestEncryptedTwoClients (M2: handshake mã hóa, 2 client,
+// ping chéo và ping server, kiểm payload không lộ trên dây bằng tcpdump nếu
+// có), TestKick (kick/disable cắt ≤ 2 s), TestRekey (rekey mỗi 2 s khi
+// ping liên tục, mất ≤ 1 gói),
 // TestRoaming (đổi IP nguồn giữa chừng, server học endpoint mới),
 // TestInternetViaNAT (bật NAT bằng deploy/nat.sh, ping "Internet" giả lập
 // 198.51.100.1 và kiểm đích thấy IP nguồn là IP server) và TestInitFlood
@@ -22,6 +22,6 @@
 // TestKick và TestRoaming dùng server điều khiển (TestHelperControlServer)
 // vì binary server chưa có admin API để kick hay xem phiên từ ngoài.
 //
-// Đặt VEILNET_E2E_BIN=<thư mục> để dùng sẵn bin/veilnet-server và bin/veilnet
-// thay vì build lại trong thư mục tạm.
+// Đặt VEILNET_E2E_BIN=<thư mục> để dùng sẵn bin/veilnet-server thay vì build
+// lại trong thư mục tạm.
 package e2e
