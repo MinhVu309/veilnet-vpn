@@ -218,8 +218,10 @@ func startCapture(t *testing.T, iface, filter string) *capture {
 	t.Helper()
 	c := &capture{iface: iface, pcap: &syncBuffer{}, log: &syncBuffer{}, done: make(chan error, 1)}
 	// -U: ghi từng gói ngay; -w -: pcap ra stdout, tránh AppArmor chặn ghi file.
+	// --immediate-mode: không để libpcap gom gói theo khối (~1 s); nếu không,
+	// khối cuối bị bỏ khi tcpdump nhận SIGINT và test đếm thiếu gói.
 	c.cmd = exec.Command("ip", "netns", "exec", nsServer, // #nosec G204 -- đối số cố định.
-		"tcpdump", "-n", "-U", "-i", iface, "-w", "-", filter)
+		"tcpdump", "-n", "-U", "--immediate-mode", "-i", iface, "-w", "-", filter)
 	c.cmd.Stdout = c.pcap
 	c.cmd.Stderr = c.log
 	if err := c.cmd.Start(); err != nil {
