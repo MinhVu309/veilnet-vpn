@@ -92,6 +92,9 @@ func TestSecureKeys(t *testing.T) {
 				if err := os.WriteFile(keyPath, []byte(tt.fileContents), 0o600); err != nil {
 					t.Fatal(err)
 				}
+				if err := os.Chmod(keyPath, tt.fileMode); err != nil {
+					t.Fatal(err)
+				}
 			}
 			var cfg clientConfig
 			cfg.Interface.PrivateKey = tt.inline
