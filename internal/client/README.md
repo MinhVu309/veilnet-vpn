@@ -9,7 +9,7 @@ sudo ./veilnet status
 sudo ./veilnet down
 ```
 
-Dùng `up --foreground` để chạy trong terminal và nhấn Ctrl+C khi cần ngắt. Socket điều khiển nằm trong `/run/veilnet-client/`. `up --insecure-plain` vẫn chạy foreground cho lab M1, với địa chỉ và MTU mặc định là `10.8.0.2/24` và `1400`. Hai giá trị này có thể đổi bằng `interface.address` và `interface.mtu`.
+Dùng `up --foreground` để chạy trong terminal và nhấn Ctrl+C khi cần ngắt. Socket điều khiển nằm trong `/run/veilnet-client/`.
 
 - `routing.mode: full` yêu cầu server cấp full-tunnel cho IPv4. Client giữ tuyến IPv4 tới endpoint UDP qua đường cũ rồi thêm hai tuyến /1 qua TUN. IPv6 tiếp tục dùng đường mạng hiện có. DNS từ server được áp dụng qua systemd-resolved nếu đang hoạt động, hoặc qua `/etc/resolv.conf` khi đây là tệp thường.
 - `routing.mode: split` thêm các prefix IPv4 trong `routing.splitRoutes` và giữ DNS hiện tại.

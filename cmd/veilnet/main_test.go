@@ -4,29 +4,25 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestUpDispatch(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing.yaml")
 	for _, tt := range []struct {
 		args     []string
-		missing  bool
 		contains string
 	}{
-		{[]string{"up", "--insecure-plain", "-c", path}, true, "đọc cấu hình client"},
-		{[]string{"up", "--unknown"}, false, "flag provided but not defined"},
-		{[]string{"__daemon"}, false, "thiếu đường dẫn"},
-		{[]string{"up", "extra"}, false, "đối số vị trí"},
-		{[]string{"status", "extra"}, false, "không nhận đối số"},
-		{[]string{"down", "extra"}, false, "không nhận đối số"},
-		{[]string{"unknown"}, false, "cách dùng"},
+		{[]string{"up", "--insecure-plain"}, "flag provided but not defined"},
+		{[]string{"up", "--unknown"}, "flag provided but not defined"},
+		{[]string{"__daemon"}, "thiếu đường dẫn"},
+		{[]string{"up", "extra"}, "đối số vị trí"},
+		{[]string{"status", "extra"}, "không nhận đối số"},
+		{[]string{"down", "extra"}, "không nhận đối số"},
+		{[]string{"unknown"}, "cách dùng"},
 	} {
 		err := run(t.Context(), tt.args, strings.NewReader(""), io.Discard)
-		if err == nil || !strings.Contains(err.Error(), tt.contains) || errors.Is(err, os.ErrNotExist) != tt.missing {
+		if err == nil || !strings.Contains(err.Error(), tt.contains) {
 			t.Fatalf("%v: %v", tt.args, err)
 		}
 	}
