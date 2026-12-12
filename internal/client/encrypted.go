@@ -43,12 +43,14 @@ func runEncrypted(ctx context.Context, path string, announce func(netip.Prefix, 
 		return err
 	}
 	defer clear(pair.Private[:])
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "udp4", cfg.Server.Endpoint)
-	if err != nil {
-		return fmt.Errorf("kết nối UDP: %w", err)
-	}
-	return runEncryptedSession(ctx, conn, cfg, veilcrypto.NewInitiator(pair, serverKey), tun.OpenIPv4, 5*time.Second, 10, announce)
+	return recoverSession(ctx, 2*time.Second, func() error {
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(ctx, "udp4", cfg.Server.Endpoint)
+		if err != nil {
+			return fmt.Errorf("kết nối UDP: %w", err)
+		}
+		return runEncryptedSession(ctx, conn, cfg, veilcrypto.NewInitiator(pair, serverKey), tun.OpenIPv4, 5*time.Second, 10, announce)
+	})
 }
 
 // runEncryptedConn sở hữu conn và mở TUN sau khi xác thực và xác nhận phiên.
@@ -96,19 +98,29 @@ func runEncryptedSession(ctx context.Context, conn net.Conn, cfg clientConfig, i
 		}
 		announce(prefix, dev.MTU())
 	}
-	output := &sessionOutput{conn: conn}
+	now := time.Now()
+	output := &rotatingSession{current: s, created: now, lastSent: now}
+	var restoreErr error
 	cleanup := func() error {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			output.disconnect(s)
+			output.disconnect(conn)
 		}
 		if restore != nil {
-			return restore()
+			restoreErr = restore()
+			return restoreErr
 		}
 		return nil
 	}
-	return runPumps(ctx, dev, conn, cleanup,
-		func() error { return s.send(output, dev, dev.MTU()) },
-		func() error { return s.receive(dev, conn, dev.MTU()) })
+	result := runPumps(ctx, dev, conn, cleanup,
+		func() error { return output.send(conn, dev, dev.MTU()) },
+		func() error {
+			return output.receive(conn, dev, dev.MTU(), initiator, interval, attempts)
+		})
+	var network *net.OpError
+	if restoreErr == nil && ctx.Err() == nil && (errors.Is(result, errSourceLost) || errors.Is(result, veilcrypto.ErrKeyExpired) || errors.As(result, &network)) {
+		return sessionLost{result}
+	}
+	return result
 }
 
 func handshake(ctx context.Context, conn net.Conn, initiator *veilcrypto.Initiator, interval time.Duration, attempts int) (session, error) {

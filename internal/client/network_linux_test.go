@@ -337,3 +337,46 @@ func TestOpenControlClearsPreviousError(t *testing.T) {
 		t.Fatalf("last-error vẫn còn sau khi mở phiên: %v", err)
 	}
 }
+
+func TestRouteRollbackAfterLinkLoss(t *testing.T) {
+	plan := networkPlan{routes: []routeSpec{
+		{prefix: netip.MustParsePrefix("203.0.113.10/32"), via: systemRoute{Device: "eth0", Gateway: "192.168.101.1"}},
+	}}
+	removeErr := errors.New("no such process")
+	for _, tc := range []struct {
+		name, routes string
+		want         error
+	}{
+		{"kernel removed route", "[]", nil},
+		{"route still exists", "[{\"dev\":\"eth0\",\"gateway\":\"192.168.101.1\"}]", removeErr},
+		{"cannot verify routes", "invalid", removeErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			removed := false
+			run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				switch args[2] {
+				case "route":
+					if removed {
+						return []byte(tc.routes), nil
+					}
+					return []byte("[]"), nil
+				case "add":
+					return nil, nil
+				case "del":
+					removed = true
+					return nil, removeErr
+				default:
+					t.Fatalf("unexpected command %v", args)
+					return nil, nil
+				}
+			}
+			undo, err := plan.apply(t.Context(), run, "veilnet0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := undo(); !errors.Is(got, tc.want) {
+				t.Fatalf("undo error: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
