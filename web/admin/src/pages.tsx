@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Download, Plus, ShieldOff } from "lucide-react";
 import {
@@ -22,8 +22,8 @@ import {
   type Summary,
   type Traffic,
   type User,
-} from "./api";
-import { Load, Table, useAction, useData } from "./ui";
+} from "@/api";
+import { Load, Table, useAction, useData } from "@/ui";
 
 export function Overview() {
   const query = useData(useCallback(() => api<Summary>("/stats/summary"), []));
@@ -49,12 +49,30 @@ export function Overview() {
   );
 }
 
+const ownersPageSize = 50;
+
+async function loadOwners() {
+  const first = await api<List<User>>("/users?limit=" + ownersPageSize);
+  const users = new Map(first.items.map((user) => [user.id, user]));
+  for (
+    let offset = ownersPageSize;
+    offset < (first.total ?? first.items.length);
+    offset += ownersPageSize
+  ) {
+    const page = await api<List<User>>(
+      "/users?limit=" + ownersPageSize + "&offset=" + offset,
+    );
+    for (const user of page.items) users.set(user.id, user);
+    if (page.items.length < ownersPageSize) break;
+  }
+  return [...users.values()];
+}
+
 export function Devices() {
-  const users = useData(
-    useCallback(() => api<List<User>>("/users?limit=50"), []),
-  );
+  const users = useData(loadOwners);
   const [owner, setOwner] = useState("");
   const [selected, setSelected] = useState<Device>();
+  const [editingIp, setEditingIp] = useState<Device>();
   const [secret, setSecret] = useState("");
   const [qr, setQR] = useState(false);
   const query = useData(
@@ -114,12 +132,13 @@ export function Devices() {
             onChange={(e) => {
               setOwner(e.target.value);
               setSelected(undefined);
+              setEditingIp(undefined);
               setSecret("");
               setQR(false);
             }}
           >
             <option value="">Chọn người dùng</option>
-            {users.data?.items.map((u) => (
+            {users.data?.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.fullName}
               </option>
@@ -194,7 +213,17 @@ export function Devices() {
                 id: d.id,
                 cells: [
                   d.name,
-                  d.staticIp ?? "Động",
+                  <div className="actions">
+                    {d.staticIp ?? "Động"}
+                    <button
+                      className="secondary"
+                      aria-label={"Sửa IP của " + d.name}
+                      disabled={action.busy}
+                      onClick={() => setEditingIp(d)}
+                    >
+                      Sửa IP
+                    </button>
+                  </div>,
                   d.enabled ? "Cho phép" : "Đã khóa",
                   d.lastSeenAt ? date(d.lastSeenAt) : "—",
                   <button className="secondary" onClick={() => setSelected(d)}>
@@ -205,6 +234,43 @@ export function Devices() {
               }))}
             />
           </Load>
+          {editingIp && (
+            <form
+              key={editingIp.id}
+              className="card fields"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const ip = String(
+                  new FormData(event.currentTarget).get("ip") ?? "",
+                ).trim();
+                void action.run(async () => {
+                  await api(
+                    "/devices/" + encodeURIComponent(editingIp.id),
+                    "PATCH",
+                    { staticIp: ip || null },
+                  );
+                  setEditingIp(undefined);
+                  query.refresh();
+                });
+              }}
+            >
+              <h2>Sửa IP của {editingIp.name}</h2>
+              <label>
+                IP tĩnh (để trống để dùng IP động)
+                <input name="ip" defaultValue={editingIp.staticIp ?? ""} />
+              </label>
+              <div className="actions">
+                <button disabled={action.busy}>Lưu IP</button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setEditingIp(undefined)}
+                >
+                  Hủy
+                </button>
+              </div>
+            </form>
+          )}
           {selected && (
             <section className="card" aria-label="Xác nhận thiết bị">
               <h2>
@@ -256,6 +322,12 @@ export function Devices() {
 
 export function Sessions() {
   const query = useData(useCallback(() => api<List<Session>>("/sessions"), []));
+  const { refresh, pending } = query;
+  useEffect(() => {
+    if (pending) return;
+    const timer = window.setTimeout(refresh, 8000);
+    return () => window.clearTimeout(timer);
+  }, [pending, refresh]);
   const [device, setDevice] = useState<Session>();
   const action = useAction();
   return (

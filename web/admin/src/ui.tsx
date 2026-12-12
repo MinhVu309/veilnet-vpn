@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 export function useData<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>();
@@ -29,14 +29,15 @@ export function useData<T>(load: () => Promise<T>) {
       active = false;
     };
   }, [load, version]);
+  const refresh = useCallback(() => {
+    setPending(true);
+    setVersion((n) => n + 1);
+  }, []);
   return {
     data,
     error,
     pending,
-    refresh: () => {
-      setPending(true);
-      setVersion((n) => n + 1);
-    },
+    refresh,
   };
 }
 

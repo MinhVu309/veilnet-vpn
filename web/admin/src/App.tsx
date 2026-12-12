@@ -9,9 +9,9 @@ import {
   Shield,
   UsersRound,
 } from "lucide-react";
-import { api, ApiError, type List, type User } from "./api";
-import { Devices, Logs, Overview, Sessions, Statistics } from "./pages";
-import { Load, Table, message, useAction, useData } from "./ui";
+import { api, ApiError, type List, type User } from "@/api";
+import { Devices, Logs, Overview, Sessions, Statistics } from "@/pages";
+import { Load, Table, message, useAction, useData } from "@/ui";
 
 const pages = [
   { id: "overview", label: "Tổng quan", icon: LayoutDashboard, view: Overview },
