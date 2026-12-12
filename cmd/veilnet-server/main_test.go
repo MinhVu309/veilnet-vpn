@@ -48,34 +48,3 @@ func TestRunBadConfig(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
-
-func TestRunBadClientIP(t *testing.T) {
-	err := run(context.Background(), []string{"-c", writeConfig(t), "--insecure-plain", "--plain-client-ip", "10.9.0.2"}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "plain-client-ip") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestPlainClientIP(t *testing.T) {
-	cfg, err := config.ParseServer(strings.NewReader("privateKeyFile: k\ndb: d\n"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		in, want string
-		ok       bool
-	}{
-		{"", "10.8.0.2", true},
-		{"10.8.0.50", "10.8.0.50", true},
-		{"10.8.0.1", "", false},
-		{"10.8.0.0", "", false},
-		{"192.168.1.2", "", false},
-		{"abc", "", false},
-	}
-	for _, tt := range tests {
-		got, err := plainClientIP(cfg, tt.in)
-		if (err == nil) != tt.ok || (tt.ok && got.String() != tt.want) {
-			t.Errorf("plainClientIP(%q) = %v, %v", tt.in, got, err)
-		}
-	}
-}

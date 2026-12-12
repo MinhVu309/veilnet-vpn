@@ -61,7 +61,7 @@ crypto → protocol (chỉ kiểu gói)
 
 Bảng phiên dùng hai map `byIndex` và `byIP`, bảo vệ bằng `sync.RWMutex`. Mỗi vòng đọc là một goroutine, dừng bằng `context`. Không log nội dung gói hay khóa.
 
-**Tuần 1 (M1):** `internal/server` có `PlainServer` cho một client IP tĩnh, gói DATA không mã hóa (tag = 16 byte 0), bật bằng `--insecure-plain`. VU-07 thay bằng luồng ở trên và xóa chế độ này.
+**Tuần 1 (M1):** `internal/server` từng có `PlainServer` cho một client IP tĩnh, gói DATA không mã hóa, bật bằng `--insecure-plain`. Chế độ thô này đã bỏ ở VU-07; server chỉ còn luồng mã hóa ở trên.
 
 ## 4. Vòng đời phiên
 

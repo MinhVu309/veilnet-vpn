@@ -30,10 +30,9 @@ const (
 	stopTimeout  = 5 * time.Second
 )
 
-// binaries là đường dẫn hai binary đã build.
+// binaries là đường dẫn binary đã build.
 type binaries struct {
 	server string
-	client string
 }
 
 // repoRoot trả thư mục gốc repo (go test chạy với cwd = test/e2e).
@@ -81,16 +80,14 @@ func setupLab(t *testing.T, root string) {
 	}
 }
 
-// buildBinaries build veilnet-server và veilnet vào thư mục tạm, hoặc dùng
+// buildBinaries build veilnet-server vào thư mục tạm, hoặc dùng
 // thư mục VEILNET_E2E_BIN nếu có.
 func buildBinaries(t *testing.T, root string) binaries {
 	t.Helper()
 	if dir := os.Getenv("VEILNET_E2E_BIN"); dir != "" {
-		b := binaries{server: filepath.Join(dir, "veilnet-server"), client: filepath.Join(dir, "veilnet")}
-		for _, p := range []string{b.server, b.client} {
-			if _, err := os.Stat(p); err != nil {
-				t.Fatalf("VEILNET_E2E_BIN: %v", err)
-			}
+		b := binaries{server: filepath.Join(dir, "veilnet-server")}
+		if _, err := os.Stat(b.server); err != nil {
+			t.Fatalf("VEILNET_E2E_BIN: %v", err)
 		}
 		return b
 	}
@@ -99,12 +96,12 @@ func buildBinaries(t *testing.T, root string) binaries {
 		t.Fatalf("không thấy lệnh go trong PATH (chạy qua sudo thì dùng: sudo env \"PATH=$PATH\" ...): %v", err)
 	}
 	dir := t.TempDir()
-	cmd := exec.Command(goBin, "build", "-o", dir+string(os.PathSeparator), "./cmd/veilnet-server", "./cmd/veilnet") // #nosec G204 -- đối số cố định.
+	cmd := exec.Command(goBin, "build", "-o", dir+string(os.PathSeparator), "./cmd/veilnet-server") // #nosec G204 -- đối số cố định.
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	return binaries{server: filepath.Join(dir, "veilnet-server"), client: filepath.Join(dir, "veilnet")}
+	return binaries{server: filepath.Join(dir, "veilnet-server")}
 }
 
 // writeFile ghi file cấu hình tạm và trả đường dẫn.
@@ -115,31 +112,6 @@ func writeFile(t *testing.T, dir, name, content string) string {
 		t.Fatal(err)
 	}
 	return p
-}
-
-// serverConfig sinh server.yaml tạm. privateKeyFile và db chỉ để qua bước
-// kiểm tra cấu hình; chế độ --insecure-plain không đọc chúng.
-func serverConfig(t *testing.T, dir string) string {
-	t.Helper()
-	return writeFile(t, dir, "server.yaml", fmt.Sprintf(`listen: 0.0.0.0:%s
-privateKeyFile: %s
-tun: { name: %s, mtu: 1400 }
-network: 10.8.0.0/24
-dns: 1.1.1.1
-db: %s
-`, listenPort, filepath.Join(dir, "server.key.unused"), tunName, filepath.Join(dir, "veilnet.db.unused")))
-}
-
-// clientConfig sinh veilnet.yaml tạm cho client plaintext (IP ảo cố định
-// 10.8.0.2 trong client.RunPlain).
-func clientConfig(t *testing.T, dir, name string) string {
-	t.Helper()
-	return writeFile(t, dir, name, fmt.Sprintf(`interface: { name: %s, privateKey: "" }
-server: { endpoint: "%s:%s", publicKey: "" }
-routing: { mode: split, splitRoutes: [10.8.0.0/24] }
-keepaliveSeconds: 15
-killSwitch: false
-`, tunName, serverWANIP, listenPort))
 }
 
 // syncBuffer gom output của tiến trình con, an toàn khi đọc lúc nó đang chạy.
