@@ -77,13 +77,14 @@ export function Devices() {
     const form = event.currentTarget;
     const data = new FormData(form);
     void action.run(async () => {
+      const staticIp = String(data.get("ip") ?? "").trim();
       const result = await api<{ clientConfig?: string }>(
         "/users/" + encodeURIComponent(owner) + "/devices",
         "POST",
         {
           name: String(data.get("name")).trim(),
           publicKey: String(data.get("key")).trim(),
-          staticIp: String(data.get("ip")).trim(),
+          ...(staticIp ? { staticIp } : {}),
         },
       );
       setSecret(result.clientConfig ?? "");

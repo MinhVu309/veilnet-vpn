@@ -41,6 +41,7 @@ function Users() {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
+    const note = String(data.get("note") ?? "");
     void action.run(async () => {
       await api(
         edited ? "/users/" + encodeURIComponent(edited.id) : "/users",
@@ -48,7 +49,11 @@ function Users() {
         {
           fullName: String(data.get("fullName")).trim(),
           email: String(data.get("email")).trim(),
-          enabled: edited?.enabled ?? true,
+          ...(!edited
+            ? { enabled: true, note }
+            : note !== (edited.note ?? "")
+              ? { note }
+              : {}),
         },
       );
       form.reset();
@@ -71,6 +76,10 @@ function Users() {
             required
             defaultValue={edited?.email}
           />
+        </label>
+        <label>
+          Ghi chú
+          <input name="note" defaultValue={edited?.note ?? ""} />
         </label>
         <button disabled={action.busy}>
           {edited ? "Lưu thay đổi" : "Thêm người dùng"}

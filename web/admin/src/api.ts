@@ -2,6 +2,8 @@ export interface User {
   id: string;
   fullName: string;
   email: string;
+  note: string;
+  createdAt: string;
   enabled: boolean;
 }
 
