@@ -21,8 +21,6 @@ type clientConfig struct {
 		Name           string
 		PrivateKey     string `yaml:"privateKey"`
 		PrivateKeyFile string `yaml:"privateKeyFile"`
-		Address        netip.Prefix
-		MTU            int
 	}
 	Server struct {
 		Endpoint  string

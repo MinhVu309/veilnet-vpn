@@ -17,7 +17,7 @@ func TestClientConfig(t *testing.T) {
 	for _, tt := range []struct {
 		name, contents, want string
 	}{
-		{"hợp lệ", "interface: {name: veilnet0, address: 10.8.0.7/24, mtu: 1300}\nserver: {endpoint: '127.0.0.1:51900'}", ""},
+		{"hợp lệ", "interface: {name: veilnet0}\nserver: {endpoint: '127.0.0.1:51900'}", ""},
 		{"thiếu tên", "server: {endpoint: '127.0.0.1:51900'}", "interface.name"},
 		{"tên giống tùy chọn", "interface: {name: --help}\nserver: {endpoint: '127.0.0.1:51900'}", "interface.name"},
 		{"tên quá dài", "interface: {name: veilnet012345678}\nserver: {endpoint: '127.0.0.1:51900'}", "interface.name"},
@@ -31,12 +31,12 @@ func TestClientConfig(t *testing.T) {
 			}
 			if tt.want == "" {
 				cfg, err := loadConfig(path)
-				if err != nil || cfg.Interface.Address.String() != "10.8.0.7/24" || cfg.Interface.MTU != 1300 {
-					t.Fatalf("cấu hình: %+v, %v", cfg.Interface.Address, err)
+				if err != nil || cfg.Interface.Name != "veilnet0" || cfg.Server.Endpoint != "127.0.0.1:51900" {
+					t.Fatalf("cấu hình: %+v, %v", cfg.Interface.Name, err)
 				}
 				return
 			}
-			err := RunPlain(t.Context(), path)
+			_, err := loadConfig(path)
 			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "demo-secret") {
 				t.Fatalf("lỗi cấu hình: %v", err)
 			}

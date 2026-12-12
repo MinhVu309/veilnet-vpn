@@ -26,16 +26,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 	case "up":
 		flags := flag.NewFlagSet("up", flag.ContinueOnError)
 		path := flags.String("c", "veilnet.yaml", "tệp cấu hình client")
-		plain := flags.Bool("insecure-plain", false, "bật chế độ plaintext trong lab")
 		foreground := flags.Bool("foreground", false, "chạy foreground, Ctrl+C để ngắt")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 {
 			return errors.New("lệnh up không nhận đối số vị trí")
-		}
-		if *plain {
-			return client.RunPlain(ctx, *path)
 		}
 		if *foreground {
 			return client.Manage(ctx, *path, nil)
@@ -82,7 +78,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		_, err = fmt.Fprintln(stdout, veilnetcrypto.EncodeKey(public))
 		return err
 	default:
-		return errors.New("cách dùng: veilnet up -c veilnet.yaml [--foreground | --insecure-plain] | down | status | genkey | pubkey")
+		return errors.New("cách dùng: veilnet up -c veilnet.yaml [--foreground] | down | status | genkey | pubkey")
 	}
 }
 
