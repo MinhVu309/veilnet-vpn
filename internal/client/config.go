@@ -34,6 +34,8 @@ type clientConfig struct {
 	}
 }
 
+var interfaceName = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,14}$`)
+
 var yamlLine = regexp.MustCompile("line [0-9]+")
 
 // yamlError giữ nguyên nguyên nhân cho errors.As và tránh in dữ liệu có thể chứa khóa.
@@ -59,6 +61,9 @@ func loadConfig(path string) (clientConfig, error) {
 	}
 	if cfg.Interface.Name == "" {
 		return cfg, errors.New("thiếu interface.name")
+	}
+	if !interfaceName.MatchString(cfg.Interface.Name) || cfg.Interface.Name == "." || cfg.Interface.Name == ".." {
+		return cfg, errors.New("interface.name không hợp lệ")
 	}
 	host, port, err := net.SplitHostPort(cfg.Server.Endpoint)
 	if err != nil {

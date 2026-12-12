@@ -322,3 +322,21 @@ func TestControlReportsRestoreErrorAfterCancellation(t *testing.T) {
 		t.Fatalf("status không báo lỗi phiên cuối: %s %v", status, err)
 	}
 }
+
+func TestOpenControlClearsPreviousError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordSessionOutcome(dir, errors.New("lỗi phiên trước")); err != nil {
+		t.Fatal(err)
+	}
+	_, release, err := openControl(dir, filepath.Join(dir, "control.sock"), func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	if _, err := os.Stat(filepath.Join(dir, "last-error")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("last-error vẫn còn sau khi mở phiên: %v", err)
+	}
+}

@@ -50,10 +50,14 @@ func startBackground(ctx context.Context, path string) error {
 
 func backgroundChild(ctx context.Context, path string) error {
 	pipe := os.NewFile(3, "readiness")
-	if pipe == nil {
-		return errors.New("thiếu kênh báo khởi động")
-	}
 	defer func() { _ = pipe.Close() }()
+	info, err := pipe.Stat()
+	if err != nil {
+		return fmt.Errorf("kiểm tra kênh báo khởi động: %w", err)
+	}
+	if info.Mode()&os.ModeNamedPipe == 0 {
+		return errors.New("kênh báo khởi động phải là pipe")
+	}
 	return client.Manage(ctx, path, func(err error) {
 		if err == nil {
 			_, _ = fmt.Fprintln(pipe, "OK")

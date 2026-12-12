@@ -129,6 +129,11 @@ func openControl(dir, socket string, recoverDNS func() error) (net.Listener, fun
 		unlock()
 		return nil, nil, fmt.Errorf("mở socket điều khiển: %w", err)
 	}
+	if err := recordSessionOutcome(dir, nil); err != nil {
+		_ = l.Close()
+		unlock()
+		return nil, nil, fmt.Errorf("xóa lỗi phiên trước: %w", err)
+	}
 	return l, func() { _ = l.Close(); unlock() }, nil
 }
 

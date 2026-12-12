@@ -19,6 +19,8 @@ func TestClientConfig(t *testing.T) {
 	}{
 		{"hợp lệ", "interface: {name: veilnet0, address: 10.8.0.7/24, mtu: 1300}\nserver: {endpoint: '127.0.0.1:51900'}", ""},
 		{"thiếu tên", "server: {endpoint: '127.0.0.1:51900'}", "interface.name"},
+		{"tên giống tùy chọn", "interface: {name: --help}\nserver: {endpoint: '127.0.0.1:51900'}", "interface.name"},
+		{"tên quá dài", "interface: {name: veilnet012345678}\nserver: {endpoint: '127.0.0.1:51900'}", "interface.name"},
 		{"cổng 0", "interface: {name: veilnet0}\nserver: {endpoint: '127.0.0.1:0'}", "server.endpoint"},
 		{"sai kiểu", "interface: {name: veilnet0}\nserver: {endpoint: 127.0.0.1:51900}\nrouting: demo-secret", "YAML"},
 	} {
