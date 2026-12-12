@@ -60,3 +60,18 @@ func sourceAvailable(local net.Addr) bool {
 	}
 	return false
 }
+
+// Bỏ lỗi hủy phiên dự kiến, nhưng giữ lại lỗi route/DNS ghép bằng errors.Join.
+func withoutCancellation(err error) error {
+	if !errors.Is(err, context.Canceled) {
+		return err
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var remaining error
+		for _, cause := range joined.Unwrap() {
+			remaining = errors.Join(remaining, withoutCancellation(cause))
+		}
+		return remaining
+	}
+	return withoutCancellation(errors.Unwrap(err))
+}

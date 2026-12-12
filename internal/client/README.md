@@ -24,3 +24,27 @@ Nếu `up` báo xung đột route sau khi đổi gateway, dùng `ip -4 route sho
 ### Khôi phục DNS sau khi máy khởi động lại
 
 Máy khởi động lại sẽ làm mất bản sao trong /run. Nếu /etc/resolv.conf vẫn chỉ tới DNS của VPN, chạy lại trình quản lý mạng để nhận DNS từ DHCP. Với resolv.conf được quản lý thủ công, khôi phục nameserver cũ từ cấu hình mạng hoặc từ bản sao của quản trị viên. Lệnh veilnet down chỉ tự khôi phục nội dung khi bản sao còn tồn tại.
+
+
+## Bản thử Windows x64 (VH-09)
+
+Từ thư mục gốc, chạy PowerShell với Go 1.26 để đóng gói. Script kiểm tra SHA-256 của Wintun 0.14.1 trước khi giải nén. Có thể thêm tham số `-WintunZip` kèm đường dẫn đến bản ZIP gốc từ https://www.wintun.net/ nếu đã tải về.
+
+```powershell
+.\cmd\veilnet\package-windows.ps1
+Expand-Archive .\dist\veilnet-windows-amd64.zip -DestinationPath .\dist\windows
+```
+
+Đặt `veilnet.exe` và `wintun.dll` cùng thư mục. Dùng file YAML của thiết bị đã đăng ký, giới hạn quyền đọc tệp khóa riêng trên Windows. Gói ZIP không chứa khóa hoặc cấu hình lab. Mở PowerShell **Run as administrator** tại thư mục gốc và chạy lệnh sau.
+
+```powershell
+.\dist\windows\veilnet.exe up -c .\veilnet.yaml
+```
+
+Client chạy trực tiếp trong terminal. Dùng Ctrl+C để ngắt và chờ hoàn tác trước khi đóng cửa sổ. Bản Windows chưa hỗ trợ chạy nền hoặc lệnh `status` và `down`. Khi dùng full-tunnel, chỉ IPv4 đi qua VPN. Client đặt DNS trên adapter Wintun, không thay đổi DNS của adapter mạng khác. Chế độ split giữ nguyên DNS.
+
+### Nghiệm thu trên lab
+
+1. Ghi lại tuyến IPv4 và DNS ban đầu với `route print -4` và `Get-DnsClientServerAddress -AddressFamily IPv4`.
+2. Kết nối với thiết bị được cấp full-tunnel, thử `ping 10.8.0.1`, phân giải tên miền và kiểm tra IP ra Internet bằng `curl.exe -4 https://ifconfig.me`. Đối chiếu với IP ra ngoài của server lab.
+3. Nhấn Ctrl+C, kiểm tra lại bảng tuyến, DNS và kết nối Internet. Các tuyến đã tồn tại trước phiên phải được giữ lại. Không đóng cưỡng bức tiến trình vì có thể để lại tuyến /32 tới server.
