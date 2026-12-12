@@ -7,16 +7,23 @@ if [[ ${EUID} -ne 0 ]]; then
 fi
 
 for ns in server client-a client-b; do
-  if ip netns list | grep -qw "^${ns}"; then
-    ip netns del "${ns}"
+  if ip netns list 2>/dev/null | awk '{print $1}' | grep -qx "${ns}"; then
+    pids="$(ip netns pids "${ns}" 2>/dev/null || true)"
+    if [[ -n "${pids}" ]]; then
+      kill -TERM ${pids} 2>/dev/null || true
+      sleep 0.1
+      pids="$(ip netns pids "${ns}" 2>/dev/null || true)"
+      [[ -n "${pids}" ]] && kill -KILL ${pids} 2>/dev/null || true
+    fi
+    ip netns del "${ns}" 2>/dev/null || true
   fi
 done
 
 for iface in vn-srv-h vn-ca-h vn-cb-h; do
-  if ip link show "${iface}" >/dev/null 2>&1; then
-    ip link del "${iface}"
-  fi
+  ip link del "${iface}" 2>/dev/null || true
 done
+
+ip addr del 198.51.100.1/32 dev lo 2>/dev/null || true
 
 if command -v nft >/dev/null 2>&1; then
   nft delete table ip veilnet_lab 2>/dev/null || true
