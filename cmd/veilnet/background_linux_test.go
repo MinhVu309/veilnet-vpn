@@ -33,7 +33,7 @@ func TestBackgroundReadiness(t *testing.T) {
 }
 
 func TestBackgroundStartFailure(t *testing.T) {
-	cmd := exec.Command(filepath.Join(t.TempDir(), "missing"))
+	cmd := exec.Command(filepath.Join(t.TempDir(), "missing")) // #nosec G204 -- đường dẫn không tồn tại trong thư mục kiểm thử.
 	if err := startBackgroundCommand(t.Context(), cmd); err == nil || !strings.Contains(err.Error(), "khởi động client chạy nền") {
 		t.Fatalf("lỗi khởi động: %v", err)
 	}

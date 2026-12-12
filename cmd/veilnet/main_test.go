@@ -52,3 +52,13 @@ func TestRunKeysAndVersion(t *testing.T) {
 		}
 	}
 }
+
+type failingInput struct{}
+
+func (failingInput) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+func TestPubkeyReadError(t *testing.T) {
+	if err := run(t.Context(), []string{"pubkey"}, failingInput{}, io.Discard); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("lỗi đọc khóa: %v", err)
+	}
+}
