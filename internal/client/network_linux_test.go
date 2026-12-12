@@ -324,11 +324,11 @@ func TestControlReportsRestoreErrorAfterCancellation(t *testing.T) {
 }
 
 func TestOpenControlClearsPreviousError(t *testing.T) {
-	dir := t.TempDir()
+	dir, socket := temporaryControl(t)
 	if err := recordSessionOutcome(dir, errors.New("lỗi phiên trước")); err != nil {
 		t.Fatal(err)
 	}
-	_, release, err := openControl(dir, filepath.Join(dir, "control.sock"), func() error { return nil })
+	_, release, err := openControl(dir, socket, func() error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
