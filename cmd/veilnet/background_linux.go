@@ -20,12 +20,16 @@ func startBackground(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("xác định binary VeilNet: %w", err)
 	}
+	cmd := exec.Command(exe, "__daemon", path) // #nosec G204 -- khởi động lại chính binary VeilNet.
+	return startBackgroundCommand(ctx, cmd)
+}
+
+func startBackgroundCommand(ctx context.Context, cmd *exec.Cmd) error {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("mở kênh báo khởi động: %w", err)
 	}
 	defer func() { _ = r.Close() }()
-	cmd := exec.Command(exe, "__daemon", path) // #nosec G204 -- khởi động lại chính binary VeilNet.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.ExtraFiles = []*os.File{w}
 	if err := cmd.Start(); err != nil {
