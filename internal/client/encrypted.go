@@ -117,7 +117,7 @@ func runEncryptedSession(ctx context.Context, conn net.Conn, cfg clientConfig, i
 			return output.receive(conn, dev, dev.MTU(), initiator, interval, attempts)
 		})
 	var network *net.OpError
-	if restoreErr == nil && ctx.Err() == nil && (errors.Is(result, errSourceLost) || errors.Is(result, veilcrypto.ErrKeyExpired) || errors.As(result, &network)) {
+	if restoreErr == nil && ctx.Err() == nil && (errors.Is(result, errSourceLost) || errors.Is(result, ErrConfigChanged) || errors.Is(result, veilcrypto.ErrKeyExpired) || errors.As(result, &network)) {
 		return sessionLost{result}
 	}
 	return result

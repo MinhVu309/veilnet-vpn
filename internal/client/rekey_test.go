@@ -2,8 +2,11 @@ package client
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net"
 	"net/netip"
+	"os"
 	"testing"
 	"time"
 
@@ -133,4 +136,75 @@ func readRekeyPacket(t *testing.T, conn *net.UDPConn) []byte {
 		t.Fatal(err)
 	}
 	return buf[:n]
+}
+
+type countedTestCipher struct {
+	veilcrypto.Cipher
+}
+
+func (countedTestCipher) Sent() uint64 { return veilcrypto.RekeyAfterMessages }
+
+func TestRekeyLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		age     time.Duration
+		byCount bool
+		reply   bool
+		want    error
+	}{
+		{"hết lượt thử rồi hết hạn khóa", veilcrypto.RejectAfterTime - 750*time.Millisecond, false, false, veilcrypto.ErrKeyExpired},
+		{"đủ số gói dù khóa còn mới", 0, true, true, ErrConfigChanged},
+		{"cấu hình đổi sau ngưỡng thời gian", veilcrypto.RekeyAfterTime, false, true, ErrConfigChanged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := udpListener(t, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			conn, err := net.Dial("udp4", server.LocalAddr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			local, remote := testKeyPair(t), testKeyPair(t)
+			initiator := veilcrypto.NewInitiator(local, remote.Public)
+			responder := veilcrypto.NewResponder(remote, func(k [32]byte) (string, bool, error) {
+				return "client", k == local.Public, nil
+			}, veilcrypto.NewMemoryTimestamps())
+			cfg := protocol.TunnelConfig{VirtualIP: netip.MustParseAddr("10.8.0.9"), PrefixLen: 24, MTU: 1300}
+			active := session{localIndex: 1, peerIndex: 7, config: cfg}
+			if tc.byCount {
+				active.cipher = countedTestCipher{}
+			}
+			now := time.Now()
+			flow := &rotatingSession{current: active, created: now.Add(-tc.age), lastSent: now}
+			result := make(chan error, 1)
+			go func() { result <- flow.receive(conn, io.Discard, 1300, initiator, 20*time.Millisecond, 2) }()
+			cfg.VirtualIP = netip.MustParseAddr("10.8.0.10")
+			if tc.reply {
+				respondOnUDP(t, server, responder, cfg)
+			} else {
+				for range 2 {
+					msg, err := protocol.Decode(readRekeyPacket(t, server))
+					if _, ok := msg.(*protocol.HandshakeInit); err != nil || !ok {
+						t.Fatalf("cần gói INIT, nhận %T: %v", msg, err)
+					}
+				}
+			}
+			select {
+			case err := <-result:
+				if !errors.Is(err, tc.want) {
+					t.Fatalf("receive = %v, cần %v", err, tc.want)
+				}
+			case <-time.After(udpTestTimeout):
+				t.Fatal("receive không kết thúc")
+			}
+			if !tc.reply {
+				if err := server.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+					t.Fatal(err)
+				}
+				var packet [2048]byte
+				if _, _, err := server.ReadFromUDP(packet[:]); !errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Fatalf("đã hết lượt thử, read = %v", err)
+				}
+			}
+		})
+	}
 }

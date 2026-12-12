@@ -15,6 +15,9 @@ import (
 	"github.com/MinhVu309/veilnet-vpn/internal/protocol"
 )
 
+// ErrConfigChanged báo rằng client cần kết nối lại để áp dụng cấu hình mạng mới.
+var ErrConfigChanged = errors.New("cấu hình mạng thay đổi khi rekey; cần kết nối lại")
+
 // rotatingSession dùng một bộ đọc UDP chung cho RESP và DATA.
 // Đồng bộ thao tác ghi và đổi khóa để gửi xác nhận trước DATA mới.
 type rotatingSession struct {
@@ -176,7 +179,7 @@ func (r *rotatingSession) receive(conn net.Conn, dst io.Writer, mtu int, initiat
 			if cfg.VirtualIP != active.config.VirtualIP || cfg.PrefixLen != active.config.PrefixLen ||
 				cfg.MTU != active.config.MTU || cfg.DNS != active.config.DNS || cfg.FullTunnel != active.config.FullTunnel {
 				keys.Zero()
-				return errors.New("cấu hình mạng thay đổi khi rekey; cần kết nối lại")
+				return ErrConfigChanged
 			}
 			cipher, err := veilcrypto.NewCipher(keys)
 			keys.Zero()
