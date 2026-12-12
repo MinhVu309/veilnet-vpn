@@ -134,6 +134,19 @@ func (p networkPlan) apply(ctx context.Context, run commandRunner, device string
 		}
 		undo = append(undo, func() error {
 			_, err := run(context.Background(), "ip", append([]string{"-4", "route", "del"}, args...)...)
+			if err != nil {
+				// Kernel có thể xóa route khi giao diện mất địa chỉ.
+				out, checkErr := run(context.Background(), "ip", "-4", "-j", "route", "show", "exact", prefix)
+				var remaining []systemRoute
+				if checkErr == nil && json.Unmarshal(out, &remaining) == nil {
+					for _, route := range remaining {
+						if route == via {
+							return err
+						}
+					}
+					return nil
+				}
+			}
 			return err
 		})
 	}
