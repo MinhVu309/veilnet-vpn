@@ -30,6 +30,10 @@ type session struct {
 
 // RunEncrypted bắt tay trước khi tạo TUN theo cấu hình server cấp.
 func RunEncrypted(ctx context.Context, path string) error {
+	return runEncrypted(ctx, path, nil)
+}
+
+func runEncrypted(ctx context.Context, path string, announce func(netip.Prefix, int)) error {
 	cfg, err := loadConfig(path)
 	if err != nil {
 		return err
@@ -44,7 +48,7 @@ func RunEncrypted(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("kết nối UDP: %w", err)
 	}
-	return runEncryptedConn(ctx, conn, cfg.Interface.Name, veilcrypto.NewInitiator(pair, serverKey), tun.OpenIPv4, 5*time.Second, 10)
+	return runEncryptedSession(ctx, conn, cfg, veilcrypto.NewInitiator(pair, serverKey), tun.OpenIPv4, 5*time.Second, 10, announce)
 }
 
 // runEncryptedConn sở hữu conn và mở TUN sau khi xác thực và xác nhận phiên.
@@ -52,19 +56,58 @@ func RunEncrypted(ctx context.Context, path string) error {
 func runEncryptedConn(ctx context.Context, conn net.Conn, name string, initiator *veilcrypto.Initiator,
 	openTUN func(string, int, netip.Prefix) (tun.Device, error), interval time.Duration, attempts int,
 ) error {
+	var cfg clientConfig
+	cfg.Interface.Name = name
+	return runEncryptedSession(ctx, conn, cfg, initiator, openTUN, interval, attempts, nil)
+}
+
+func runEncryptedSession(ctx context.Context, conn net.Conn, cfg clientConfig, initiator *veilcrypto.Initiator,
+	openTUN func(string, int, netip.Prefix) (tun.Device, error), interval time.Duration, attempts int, announce func(netip.Prefix, int),
+) error {
 	defer func() { _ = conn.Close() }()
 	s, err := handshake(ctx, conn, initiator, interval, attempts)
 	if err != nil {
 		return err
 	}
+
+	var plan networkPlan
+	// Manage giữ khóa hệ thống trước khi áp dụng route và DNS.
+	if announce != nil {
+		remote, ok := conn.RemoteAddr().(*net.UDPAddr)
+		if !ok {
+			return errors.New("không đọc được endpoint UDP")
+		}
+		plan, err = planNetwork(ctx, systemCommand, cfg.Routing.Mode, cfg.Routing.SplitRoutes, s.config, remote.AddrPort().Addr().Unmap())
+		if err != nil {
+			return fmt.Errorf("lập kế hoạch route: %w", err)
+		}
+	}
 	prefix := netip.PrefixFrom(s.config.VirtualIP, int(s.config.PrefixLen))
-	dev, err := openTUN(name, int(s.config.MTU), prefix)
+	dev, err := openTUN(cfg.Interface.Name, int(s.config.MTU), prefix)
 	if err != nil {
 		return fmt.Errorf("mở TUN cho phiên mã hóa: %w", err)
 	}
-	// TODO(VH-05): gửi DATA DISCONNECT khi Ctrl+C hoặc down, trước khi đóng UDP.
-	return runPumps(ctx, dev, conn,
-		func() error { return s.send(conn, dev, dev.MTU()) },
+
+	var restore func() error
+	if announce != nil {
+		restore, err = plan.apply(ctx, systemCommand, dev.Name())
+		if err != nil {
+			return errors.Join(fmt.Errorf("thiết lập mạng VPN: %w", err), dev.Close())
+		}
+		announce(prefix, dev.MTU())
+	}
+	output := &sessionOutput{conn: conn}
+	cleanup := func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			output.disconnect(s)
+		}
+		if restore != nil {
+			return restore()
+		}
+		return nil
+	}
+	return runPumps(ctx, dev, conn, cleanup,
+		func() error { return s.send(output, dev, dev.MTU()) },
 		func() error { return s.receive(dev, conn, dev.MTU()) })
 }
 
