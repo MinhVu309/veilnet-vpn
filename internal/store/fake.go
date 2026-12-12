@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -267,6 +268,37 @@ func (f *FakeStore) UpdateLastHandshake(ctx context.Context, deviceID string, ts
 	dev.LastSeenAt = &now
 	f.devices[deviceID] = dev
 	return nil
+}
+
+// CountUsers đếm tổng số người dùng khớp từ khóa tìm kiếm trong FakeStore.
+func (f *FakeStore) CountUsers(ctx context.Context, search string) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	q := strings.ToLower(strings.TrimSpace(search))
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	total := 0
+	for _, u := range f.users {
+		if q == "" || strings.Contains(strings.ToLower(u.FullName), q) || strings.Contains(strings.ToLower(u.Email), q) {
+			total++
+		}
+	}
+	return total, nil
+}
+
+// GetDevice trả về bản sao đầy đủ của thiết bị theo ID trong FakeStore.
+func (f *FakeStore) GetDevice(ctx context.Context, id string) (DeviceRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return DeviceRecord{}, err
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	dev, ok := f.devices[id]
+	if !ok {
+		return DeviceRecord{}, ErrNotFound
+	}
+	return cloneDeviceRecord(dev), nil
 }
 
 // GetDeviceRecord trả về bản sao đầy đủ của DeviceRecord phục vụ kiểm thử.
