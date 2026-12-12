@@ -153,6 +153,13 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 	if err != nil {
 		return fmt.Errorf("mở TUN: %w", err)
 	}
+	// NAT bật sau khi TUN tồn tại và dọn sau khi server dừng (kể cả khi lỗi).
+	// defer này đăng ký sau closeStore nên chạy trước nó.
+	teardownNAT, err := setupNAT(cfg, log)
+	if err != nil {
+		return errors.Join(err, dev.Close())
+	}
+	defer func() { err = errors.Join(err, teardownNAT()) }()
 	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(cfg.Listen))
 	if err != nil {
 		return errors.Join(fmt.Errorf("mở UDP %s: %w", cfg.Listen, err), dev.Close())

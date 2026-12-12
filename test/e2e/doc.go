@@ -16,7 +16,10 @@
 // TestInternetViaNAT (bật NAT bằng deploy/nat.sh, ping "Internet" giả lập
 // 198.51.100.1 và kiểm đích thấy IP nguồn là IP server) và TestInitFlood
 // (một IP khác bắn ~10.000 INIT/s, client thật vẫn handshake và ping được,
-// nghiệm thu VI-08 phía server). Client mã
+// nghiệm thu VI-08 phía server) và TestServerManagedNAT (server tự bật NAT bằng
+// nat.enabled, không dùng nat.sh: ping "Internet" và ping đủ MTU, đích thấy IP
+// nguồn là IP server, dừng server thì rule và ip_forward được dọn/khôi phục, lặp
+// 3 lần). Client mã
 // hóa dùng client test tối giản trong package này (TestHelperEncryptedClient
 // chạy như tiến trình con trong netns) tới khi client thật VH-04 vào main.
 // TestKick và TestRoaming dùng server điều khiển (TestHelperControlServer)
