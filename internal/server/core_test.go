@@ -103,9 +103,17 @@ func TestManagerDisableEnable(t *testing.T) {
 	if m.DisableDevice("") == nil {
 		t.Fatal("deviceID rỗng phải lỗi")
 	}
-	m.EnableDevice("a")
+	if err := m.EnableDevice("a"); err != nil {
+		t.Fatal(err)
+	}
 	if !m.HandshakeAllowed("a") {
 		t.Fatal("EnableDevice không gỡ chặn")
+	}
+	if err := m.EnableDevice("chua-bi-khoa"); err != nil {
+		t.Fatalf("bật thiết bị chưa bị khóa: %v", err)
+	}
+	if m.EnableDevice("") == nil {
+		t.Fatal("deviceID rỗng phải lỗi")
 	}
 }
 
