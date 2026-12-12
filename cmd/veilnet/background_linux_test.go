@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -27,5 +29,21 @@ func TestBackgroundReadiness(t *testing.T) {
 				t.Fatalf("lỗi readiness: %v", err)
 			}
 		})
+	}
+}
+
+func TestBackgroundStartFailure(t *testing.T) {
+	cmd := exec.Command(filepath.Join(t.TempDir(), "missing"))
+	if err := startBackgroundCommand(t.Context(), cmd); err == nil || !strings.Contains(err.Error(), "khởi động client chạy nền") {
+		t.Fatalf("lỗi khởi động: %v", err)
+	}
+}
+
+func TestBackgroundStartupCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cmd := exec.Command("sleep", "30")
+	if err := startBackgroundCommand(ctx, cmd); err == nil || !strings.Contains(err.Error(), "client không báo sẵn sàng") {
+		t.Fatalf("lỗi hủy khởi động: %v", err)
 	}
 }
