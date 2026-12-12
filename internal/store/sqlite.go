@@ -252,6 +252,23 @@ func (s *SQLiteStore) GetUser(ctx context.Context, id string) (User, error) {
 	return u, nil
 }
 
+// CountUsers đếm tổng số người dùng khớp từ khóa tìm kiếm.
+func (s *SQLiteStore) CountUsers(ctx context.Context, search string) (int, error) {
+	escaped := likeEscaper.Replace(strings.TrimSpace(search))
+	pattern := "%" + escaped + "%"
+	var total int
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM users WHERE full_name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\'`,
+		pattern,
+		pattern,
+	).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("count users: %w", mapSQLiteErr(err))
+	}
+	return total, nil
+}
+
 // ListUsers liệt kê người dùng theo từ khóa tìm kiếm (escape ký tự đặc biệt LIKE) và phân trang.
 func (s *SQLiteStore) ListUsers(ctx context.Context, search string, limit, offset int) ([]User, error) {
 	if limit <= 0 {
@@ -388,6 +405,62 @@ func (s *SQLiteStore) GetDeviceByPublicKey(ctx context.Context, pub [32]byte) (D
 	}
 	dev.Enabled = (devEnabled != 0) && (userEnabled != 0)
 	return dev, nil
+}
+
+// GetDevice trả về thông tin đầy đủ của một thiết bị theo ID; trả về ErrNotFound nếu không tồn tại.
+func (s *SQLiteStore) GetDevice(ctx context.Context, id string) (DeviceRecord, error) {
+	var rec DeviceRecord
+	var pubBytes []byte
+	var staticStr, lastSeenStr sql.NullString
+	var enabledInt int
+	var createdStr string
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, user_id, name, public_key, static_ip, enabled, last_handshake_ts, created_at, last_seen_at
+		 FROM devices
+		 WHERE id = ?`,
+		id,
+	).Scan(
+		&rec.ID,
+		&rec.UserID,
+		&rec.Name,
+		&pubBytes,
+		&staticStr,
+		&enabledInt,
+		&rec.LastHandshakeTS,
+		&createdStr,
+		&lastSeenStr,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DeviceRecord{}, ErrNotFound
+	}
+	if err != nil {
+		return DeviceRecord{}, fmt.Errorf("get device %q: %w", id, mapSQLiteErr(err))
+	}
+	if len(pubBytes) == 32 {
+		copy(rec.PublicKey[:], pubBytes)
+	}
+	if staticStr.Valid && staticStr.String != "" {
+		addr, parseErr := netip.ParseAddr(staticStr.String)
+		if parseErr != nil {
+			return DeviceRecord{}, fmt.Errorf("parse static_ip %q: %w", staticStr.String, parseErr)
+		}
+		rec.StaticIP = addr
+	}
+	rec.Enabled = enabledInt != 0
+	createdAt, parseErr := parseTime(createdStr)
+	if parseErr != nil {
+		return DeviceRecord{}, fmt.Errorf("parse device created_at: %w", parseErr)
+	}
+	rec.CreatedAt = createdAt
+	if lastSeenStr.Valid && lastSeenStr.String != "" {
+		t, parseErr := parseTime(lastSeenStr.String)
+		if parseErr != nil {
+			return DeviceRecord{}, fmt.Errorf("parse device last_seen_at: %w", parseErr)
+		}
+		rec.LastSeenAt = &t
+	}
+	return rec, nil
 }
 
 // ListDevicesByUser trả về danh sách thiết bị của userID.
