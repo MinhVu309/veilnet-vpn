@@ -15,9 +15,10 @@ func TestUpDispatch(t *testing.T) {
 		missing  bool
 		contains string
 	}{
-		{[]string{"up", "-c", path}, true, "đọc cấu hình client"},
 		{[]string{"up", "--insecure-plain", "-c", path}, true, "đọc cấu hình client"},
 		{[]string{"up", "extra"}, false, "đối số vị trí"},
+		{[]string{"status", "extra"}, false, "không nhận đối số"},
+		{[]string{"down", "extra"}, false, "không nhận đối số"},
 		{[]string{"unknown"}, false, "cách dùng"},
 	} {
 		err := run(t.Context(), tt.args)

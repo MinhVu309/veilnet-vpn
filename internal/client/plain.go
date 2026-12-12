@@ -40,13 +40,13 @@ func RunPlain(ctx context.Context, path string) error {
 }
 
 func bridge(ctx context.Context, dev, conn io.ReadWriteCloser, mtu int) error {
-	return runPumps(ctx, dev, conn,
+	return runPumps(ctx, dev, conn, nil,
 		func() error { return sendPackets(conn, dev, mtu) },
 		func() error { return receivePackets(dev, conn, mtu) })
 }
 
 // runPumps đóng cả hai đầu để hai vòng đọc thoát khi client dừng.
-func runPumps(ctx context.Context, dev, conn io.ReadWriteCloser, send, receive func() error) error {
+func runPumps(ctx context.Context, dev, conn io.ReadWriteCloser, cleanup, send, receive func() error) error {
 	results := make(chan error, 2)
 	go func() { results <- send() }()
 	go func() { results <- receive() }()
@@ -57,8 +57,10 @@ func runPumps(ctx context.Context, dev, conn io.ReadWriteCloser, send, receive f
 		pending--
 	case <-ctx.Done():
 	}
-	_ = conn.Close()
-	_ = dev.Close()
+	if cleanup != nil {
+		first = errors.Join(first, cleanup())
+	}
+	first = errors.Join(first, conn.Close(), dev.Close())
 	for i := 0; i < pending; i++ {
 		<-results //nolint:errcheck // Remaining workers report shutdown after both endpoints close.
 	}

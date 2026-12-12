@@ -27,6 +27,7 @@ func run(ctx context.Context, args []string) error {
 		flags := flag.NewFlagSet("up", flag.ContinueOnError)
 		path := flags.String("c", "veilnet.yaml", "tệp cấu hình client")
 		plain := flags.Bool("insecure-plain", false, "bật chế độ plaintext trong lab")
+		foreground := flags.Bool("foreground", false, "chạy foreground, Ctrl+C để ngắt")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -36,7 +37,25 @@ func run(ctx context.Context, args []string) error {
 		if *plain {
 			return client.RunPlain(ctx, *path)
 		}
-		return client.RunEncrypted(ctx, *path)
+		if *foreground {
+			return client.Manage(ctx, *path, nil)
+		}
+		return startBackground(ctx, *path)
+	case "status", "down":
+		if len(args) != 1 {
+			return fmt.Errorf("lệnh %s không nhận đối số", args[0])
+		}
+		out, err := client.Control(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(os.Stdout, out)
+		return err
+	case "__daemon":
+		if len(args) != 2 {
+			return errors.New("thiếu đường dẫn cấu hình")
+		}
+		return backgroundChild(ctx, args[1])
 	case "genkey":
 		pair, err := veilnetcrypto.GenerateKeyPair()
 		if err != nil {
@@ -63,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 		_, err = fmt.Fprintln(os.Stdout, veilnetcrypto.EncodeKey(public))
 		return err
 	default:
-		return errors.New("cách dùng: veilnet up -c veilnet.yaml [--insecure-plain] | genkey | pubkey")
+		return errors.New("cách dùng: veilnet up -c veilnet.yaml [--foreground | --insecure-plain] | down | status | genkey | pubkey")
 	}
 }
 
