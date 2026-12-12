@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ const (
 	// DefaultSessionTimeout là SESSION_TIMEOUT (giây, docs/protocol.md mục 5).
 	DefaultSessionTimeout = 60
 	DefaultAdminPort      = 8080
+	// DefaultNATStateDir là nơi netcfg lưu giá trị ip_forward cũ để khôi phục khi dừng.
+	DefaultNATStateDir = "/run/veilnet"
 
 	// Giới hạn INIT mặc định (VI-08). Client thật thử lại mỗi 5 s nên 1 INIT/s,
 	// burst 5 cho mỗi IP là rộng; giới hạn tổng chặn kẻ giả nhiều IP nguồn.
@@ -62,7 +65,18 @@ type Server struct {
 	// SessionTimeout: phiên im lặng quá lâu thì server hủy (VU-10).
 	SessionTimeout time.Duration
 	InitLimit      InitLimit
+	NAT            NAT
 	Admin          Admin
+}
+
+// NAT là cấu hình để server tự bật ip_forward, NAT và MSS clamp (VU-08) qua
+// internal/netcfg. Mặc định tắt để không đụng firewall máy dev.
+type NAT struct {
+	Enabled bool
+	// WANInterface là card mạng ra Internet; trống thì netcfg tự dò default route.
+	WANInterface string
+	// StateDir lưu trạng thái ip_forward cũ để khôi phục khi dừng.
+	StateDir string
 }
 
 // InitLimit giới hạn gói HANDSHAKE_INIT (docs/protocol.md 4.5 bước 3).
@@ -114,6 +128,11 @@ type fileServer struct {
 		GlobalRate  *float64 `yaml:"globalRate"`
 		GlobalBurst *int     `yaml:"globalBurst"`
 	} `yaml:"initLimit"`
+	NAT struct {
+		Enabled      bool   `yaml:"enabled"`
+		WANInterface string `yaml:"wanInterface"`
+		StateDir     string `yaml:"stateDir"`
+	} `yaml:"nat"`
 	Admin struct {
 		Listen []string `yaml:"listen"`
 	} `yaml:"admin"`
@@ -196,7 +215,7 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 	if cfg.TUN.Name == "" {
 		cfg.TUN.Name = DefaultTUNName
 	}
-	if err := checkIfName(cfg.TUN.Name); err != nil {
+	if err := checkIfName("tun.name", cfg.TUN.Name); err != nil {
 		errs = append(errs, err)
 	}
 	if cfg.TUN.MTU == 0 {
@@ -252,6 +271,7 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 	}
 
 	errs = append(errs, cfg.buildInitLimit(raw)...)
+	errs = append(errs, cfg.buildNAT(raw)...)
 
 	if cfg.Network.IsValid() {
 		errs = append(errs, cfg.buildAdmin(raw.Admin.Listen)...)
@@ -281,6 +301,27 @@ func (s *Server) buildInitLimit(raw *fileServer) []error {
 	}
 	if il.GlobalRate < 0 || il.GlobalBurst < 0 || (il.GlobalRate > 0) != (il.GlobalBurst > 0) {
 		errs = append(errs, invalid("initLimit: globalRate và globalBurst phải cùng > 0 (hoặc cùng = 0 để tắt)"))
+	}
+	return errs
+}
+
+// buildNAT kiểm tra mục nat. Giá trị chỉ được kiểm khi có điền, kể cả lúc
+// enabled=false, để lỗi gõ sai lộ ra sớm thay vì đến lúc bật mới nổ.
+func (s *Server) buildNAT(raw *fileServer) []error {
+	n := &raw.NAT
+	s.NAT = NAT{
+		Enabled:      n.Enabled,
+		WANInterface: strings.TrimSpace(n.WANInterface),
+		StateDir:     orDefault(n.StateDir, DefaultNATStateDir),
+	}
+	var errs []error
+	if s.NAT.WANInterface != "" {
+		if err := checkIfName("nat.wanInterface", s.NAT.WANInterface); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if !filepath.IsAbs(s.NAT.StateDir) {
+		errs = append(errs, invalid("nat.stateDir %q phải là đường dẫn tuyệt đối", s.NAT.StateDir))
 	}
 	return errs
 }
@@ -316,10 +357,11 @@ func (s *Server) buildAdmin(listen []string) []error {
 	return errs
 }
 
-func checkIfName(name string) error {
+// checkIfName kiểm tên interface; field là tên trường YAML để báo lỗi.
+func checkIfName(field, name string) error {
 	if len(name) > maxIfNameLen || name == "." || name == ".." ||
 		strings.ContainsAny(name, "/: \t\r\n\x00%") {
-		return invalid("tun.name %q không hợp lệ (tối đa %d ký tự, không có / : khoảng trắng)", name, maxIfNameLen)
+		return invalid("%s %q không hợp lệ (tối đa %d ký tự, không có / : khoảng trắng)", field, name, maxIfNameLen)
 	}
 	return nil
 }

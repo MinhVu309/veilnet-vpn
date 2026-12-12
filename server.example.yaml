@@ -6,4 +6,7 @@ dns: 1.1.1.1
 db: /var/lib/veilnet/veilnet.db
 # Giới hạn INIT (mặc định như dưới); globalRate/globalBurst = 0 thì tắt giới hạn tổng.
 initLimit: { rate: 1, burst: 5, globalRate: 500, globalBurst: 1000 }
+# Server tự bật ip_forward, NAT và MSS clamp khi chạy rồi dọn khi dừng (cần root, Linux).
+# Mặc định tắt; wanInterface trống = tự dò theo default route. Không dùng cùng deploy/nat.sh.
+nat: { enabled: false, wanInterface: "", stateDir: /run/veilnet }
 admin: { listen: [10.8.0.1:8080, 127.0.0.1:8080] }

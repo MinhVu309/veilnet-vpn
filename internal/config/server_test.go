@@ -44,6 +44,9 @@ func TestLoadServerExample(t *testing.T) {
 	if cfg.KeepaliveSeconds != DefaultKeepalive {
 		t.Errorf("KeepaliveSeconds = %d", cfg.KeepaliveSeconds)
 	}
+	if cfg.NAT.Enabled || cfg.NAT.StateDir != DefaultNATStateDir {
+		t.Errorf("NAT = %+v, muốn tắt và stateDir mặc định", cfg.NAT)
+	}
 	if cfg.SessionTimeout != DefaultSessionTimeout*time.Second {
 		t.Errorf("SessionTimeout = %s", cfg.SessionTimeout)
 	}
@@ -196,4 +199,40 @@ func writeTemp(t *testing.T, body string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestNAT(t *testing.T) {
+	base := "privateKeyFile: k\ndb: d\n"
+	tests := []struct {
+		name, yaml string
+		want       NAT
+		wantErr    string
+	}{
+		{"mặc định tắt", base, NAT{StateDir: DefaultNATStateDir}, ""},
+		{"bật, tự dò WAN", base + "nat: {enabled: true}\n", NAT{Enabled: true, StateDir: DefaultNATStateDir}, ""},
+		{"bật, đủ trường", base + "nat: {enabled: true, wanInterface: eth0, stateDir: /var/lib/veilnet/run}\n",
+			NAT{Enabled: true, WANInterface: "eth0", StateDir: "/var/lib/veilnet/run"}, ""},
+		{"cắt khoảng trắng", base + "nat: {wanInterface: ' ens3 '}\n", NAT{WANInterface: "ens3", StateDir: DefaultNATStateDir}, ""},
+		{"wan dài quá", base + "nat: {enabled: true, wanInterface: abcdefghijklmnop}\n", NAT{}, "nat.wanInterface"},
+		{"wan có /", base + "nat: {wanInterface: a/b}\n", NAT{}, "nat.wanInterface"},
+		{"stateDir tương đối", base + "nat: {stateDir: run/veilnet}\n", NAT{}, "nat.stateDir"},
+		{"trường lạ", base + "nat: {enable: true}\n", NAT{}, "enable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := ParseServer(strings.NewReader(tt.yaml), nil)
+			if tt.wantErr != "" {
+				if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, muốn ErrInvalid chứa %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.NAT != tt.want {
+				t.Fatalf("NAT = %+v, muốn %+v", cfg.NAT, tt.want)
+			}
+		})
+	}
 }
