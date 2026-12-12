@@ -148,6 +148,7 @@ type Core interface {
     ListSessions() []SessionInfo
     Kick(deviceID, reason string) error   // hủy phiên, client có thể kết nối lại
     DisableDevice(deviceID string) error  // hủy phiên + từ chối handshake sau đó
+    EnableDevice(deviceID string) error   // gỡ chặn của DisableDevice khi admin bật lại
 }
 ```
 

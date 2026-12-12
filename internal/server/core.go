@@ -29,6 +29,7 @@ type Core interface {
 	ListSessions() []SessionInfo
 	Kick(deviceID, reason string) error  // hủy phiên, client có thể kết nối lại
 	DisableDevice(deviceID string) error // hủy phiên + từ chối handshake sau đó
+	EnableDevice(deviceID string) error  // gỡ chặn của DisableDevice (admin bật lại)
 }
 
 // DefaultSessionTimeout là SESSION_TIMEOUT mặc định (docs/protocol.md mục 5).
@@ -125,12 +126,17 @@ func (m *Manager) DisableDevice(deviceID string) error {
 	return nil
 }
 
-// EnableDevice gỡ chặn do DisableDevice (admin bật lại thiết bị).
-// Không thuộc Core; đề xuất thêm vào CONVENTIONS mục 4 nếu Trí cần.
-func (m *Manager) EnableDevice(deviceID string) {
+// EnableDevice gỡ chặn do DisableDevice (admin bật lại thiết bị). Thiết bị
+// chưa bị chặn thì không làm gì. Handshake sau đó vẫn phải qua store
+// (thiết bị và user đều enabled).
+func (m *Manager) EnableDevice(deviceID string) error {
+	if deviceID == "" {
+		return errors.New("server: deviceID rỗng")
+	}
 	m.mu.Lock()
 	delete(m.disabled, deviceID)
 	m.mu.Unlock()
+	return nil
 }
 
 // ErrDeviceDisabled: thiết bị đã bị DisableDevice, không được tạo phiên.
