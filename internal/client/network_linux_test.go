@@ -325,9 +325,6 @@ func TestControlReportsRestoreErrorAfterCancellation(t *testing.T) {
 
 func TestOpenControlClearsPreviousError(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	if err := recordSessionOutcome(dir, errors.New("lỗi phiên trước")); err != nil {
 		t.Fatal(err)
 	}
