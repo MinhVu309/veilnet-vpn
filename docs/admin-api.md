@@ -33,7 +33,7 @@
 ### `GET /api/v1/users/{id}`
 - **Response `200 OK`:** `{"id":"usr_019a7c21b4f08e12","fullName":"Nguyễn Văn An","email":"an.nguyen@example.com","note":"Phòng kỹ thuật","enabled":true,"createdAt":"2026-12-09T14:05:00Z"}`
 
-### `PATCH /api/v1/users/{id}` (khi `enabled: false`, gọi `Core.DisableDevice` cho mọi thiết bị của user)
+### `PATCH /api/v1/users/{id}` (khi `enabled` chuyển `false`, gọi `Core.DisableDevice` cho mọi thiết bị của user; khi chuyển `true`, gọi `Core.EnableDevice` cho các thiết bị đang `enabled: true` của user)
 - **Request:** `{"fullName":"Nguyễn Văn An","email":"an.nguyen@example.com","note":"Tạm khóa","enabled":false}`
 - **Response `200 OK`:** `{"id":"usr_019a7c21b4f08e12","fullName":"Nguyễn Văn An","email":"an.nguyen@example.com","note":"Tạm khóa","enabled":false,"createdAt":"2026-12-09T14:05:00Z"}`
 
@@ -43,11 +43,11 @@
 ### `GET /api/v1/users/{id}/devices`
 - **Response `200 OK`:** `{"items":[{"id":"dev_7f82c10e9a4b3d11","userId":"usr_019a7c21b4f08e12","name":"Laptop Ubuntu","publicKey":"m8n4x2V0pQ9rS1tU3vW5xY7zA9bC1dE3fG5hI7jK9lM=","staticIp":"10.8.0.10","enabled":true,"createdAt":"2026-12-09T14:10:00Z","lastSeenAt":"2026-12-09T14:25:12Z"}]}`
 
-### `POST /api/v1/users/{id}/devices` (bỏ trống `publicKey` thì server sinh cặp khóa và trả `clientConfig` 1 lần duy nhất)
+### `POST /api/v1/users/{id}/devices` (bỏ trống `publicKey` thì server sinh cặp khóa và trả `clientConfig` 1 lần duy nhất; bỏ qua `staticIp` hoặc truyền `null` để cấp động, truyền `""` trả `400`)
 - **Request:** `{"name":"Laptop Ubuntu","publicKey":"","staticIp":"10.8.0.10"}`
 - **Response `201 Created`:** `{"device":{"id":"dev_7f82c10e9a4b3d11","userId":"usr_019a7c21b4f08e12","name":"Laptop Ubuntu","publicKey":"m8n4x2V0pQ9rS1tU3vW5xY7zA9bC1dE3fG5hI7jK9lM=","staticIp":"10.8.0.10","enabled":true,"createdAt":"2026-12-09T14:10:00Z","lastSeenAt":null},"clientConfig":"interface:\n  name: veilnet0\n  privateKey: <base64-private-key>\nserver:\n  endpoint: 203.0.113.10:51900\n  publicKey: <base64-server-public-key>\n"}`
 
-### `PATCH /api/v1/devices/{id}` (khi `enabled: false`, gọi `Core.DisableDevice`)
+### `PATCH /api/v1/devices/{id}` (khi `enabled` chuyển `false`, gọi `Core.DisableDevice`; khi chuyển `true`, gọi `Core.EnableDevice`; `staticIp: null` chuyển về IP động, `staticIp: ""` trả `400`)
 - **Request:** `{"name":"Laptop Cá Nhân","enabled":false,"staticIp":"10.8.0.12"}`
 - **Response `200 OK`:** `{"id":"dev_7f82c10e9a4b3d11","userId":"usr_019a7c21b4f08e12","name":"Laptop Cá Nhân","publicKey":"m8n4x2V0pQ9rS1tU3vW5xY7zA9bC1dE3fG5hI7jK9lM=","staticIp":"10.8.0.12","enabled":false,"createdAt":"2026-12-09T14:10:00Z","lastSeenAt":"2026-12-09T14:25:12Z"}`
 
