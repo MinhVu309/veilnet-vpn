@@ -21,12 +21,30 @@ import (
 
 type fakeCore struct {
 	mu       sync.Mutex
+	sessions []server.SessionInfo
+	kicked   []string
 	disabled []string
 	enabled  []string
 }
 
-func (f *fakeCore) ListSessions() []server.SessionInfo { return nil }
-func (f *fakeCore) Kick(string, string) error          { return nil }
+func (f *fakeCore) ListSessions() []server.SessionInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]server.SessionInfo(nil), f.sessions...)
+}
+
+func (f *fakeCore) Kick(deviceID, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.sessions {
+		if s.DeviceID == deviceID {
+			f.sessions = append(f.sessions[:i], f.sessions[i+1:]...)
+			f.kicked = append(f.kicked, deviceID)
+			return nil
+		}
+	}
+	return server.ErrNoSession
+}
 func (f *fakeCore) DisableDevice(deviceID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,7 +43,12 @@ type Store interface {
 	ListDevicesByUser(ctx context.Context, userID string) ([]store.DeviceRecord, error)
 	UpdateDevice(ctx context.Context, id, name string, enabled bool, staticIP netip.Addr) error
 	DeleteDevice(ctx context.Context, id string) error
+	ListSessionHistory(ctx context.Context, deviceID string, from, to time.Time, limit, offset int) ([]store.SessionRecord, int, error)
+	GetSummaryStats(ctx context.Context) (totalUsers, enabledUsers, totalDevices int, totalRx, totalTx uint64, err error)
+	InsertTrafficSample(ctx context.Context, sample store.TrafficSample) error
+	QueryTrafficSamples(ctx context.Context, deviceID string, since time.Time, bucket time.Duration) ([]store.TrafficSample, error)
 	AppendAuditLog(ctx context.Context, entry store.AuditEntry) error
+	ListAuditLogs(ctx context.Context, limit, offset int) ([]store.AuditEntry, int, error)
 }
 
 // Options cấu hình khởi tạo Admin HTTP Server.
@@ -55,6 +61,7 @@ type Options struct {
 	VPNNetwork      netip.Prefix
 	TUNName         string
 	MTU             int
+	WebFS           fs.FS
 	Logger          *slog.Logger
 	Now             func() time.Time
 }
@@ -72,6 +79,7 @@ type Server struct {
 	network   netip.Prefix
 	tunName   string
 	mtu       int
+	webFS     fs.FS
 	router    chi.Router
 }
 
@@ -109,6 +117,11 @@ func New(opts Options) (*Server, error) {
 		endpoint = "127.0.0.1:51900"
 	}
 
+	webFS := opts.WebFS
+	if webFS == nil {
+		webFS = defaultWebFS()
+	}
+
 	s := &Server{
 		store:     opts.Store,
 		core:      opts.Core,
@@ -121,6 +134,7 @@ func New(opts Options) (*Server, error) {
 		network:   network,
 		tunName:   tunName,
 		mtu:       mtu,
+		webFS:     webFS,
 	}
 	s.router = s.buildRouter()
 	return s, nil
@@ -163,8 +177,19 @@ func (s *Server) buildRouter() chi.Router {
 			priv.Post("/users/{id}/devices", s.handleCreateDevice)
 			priv.Patch("/devices/{id}", s.handlePatchDevice)
 			priv.Delete("/devices/{id}", s.handleDeleteDevice)
+
+			priv.Get("/sessions", s.handleListSessions)
+			priv.Post("/sessions/{deviceId}/kick", s.handleKickSession)
+			priv.Get("/sessions/history", s.handleSessionHistory)
+
+			priv.Get("/stats/summary", s.handleStatsSummary)
+			priv.Get("/stats/traffic", s.handleStatsTraffic)
+
+			priv.Get("/audit", s.handleListAudit)
 		})
 	})
+
+	r.NotFound(s.handleSPA)
 	return r
 }
 

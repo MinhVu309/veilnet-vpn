@@ -348,3 +348,59 @@ func TestOpenSQLite_InMemorySingleConn(t *testing.T) {
 		t.Fatalf("CreateUser in :memory: failed: %v", err)
 	}
 }
+
+func TestSQLiteStore_HistorySummaryTrafficAndAudit(t *testing.T) {
+	st := openTestSQLite(t)
+	ctx := context.Background()
+
+	u1 := User{ID: "usr_1", FullName: "An", Email: "an@test.local", Enabled: true, CreatedAt: time.Now().UTC()}
+	u2 := User{ID: "usr_2", FullName: "Binh", Email: "binh@test.local", Enabled: false, CreatedAt: time.Now().UTC()}
+	if err := st.CreateUser(ctx, u1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateUser(ctx, u2); err != nil {
+		t.Fatal(err)
+	}
+
+	var pub [32]byte
+	pub[0] = 7
+	d1 := DeviceRecord{ID: "dev_1", UserID: u1.ID, Name: "PC", PublicKey: pub, Enabled: true, CreatedAt: time.Now().UTC()}
+	if err := st.CreateDevice(ctx, d1); err != nil {
+		t.Fatal(err)
+	}
+
+	sid, err := st.RecordSessionStart(ctx, d1.ID, "1.2.3.4:1234", netip.MustParseAddr("10.8.0.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordSessionEnd(ctx, sid, 500, 1500, "kick"); err != nil {
+		t.Fatal(err)
+	}
+
+	hist, total, err := st.ListSessionHistory(ctx, d1.ID, time.Time{}, time.Time{}, 10, 0)
+	if err != nil || total != 1 || len(hist) != 1 || hist[0].EndReason != "kick" {
+		t.Fatalf("ListSessionHistory = %+v, total=%d, err=%v", hist, total, err)
+	}
+
+	tu, eu, td, rx, tx, err := st.GetSummaryStats(ctx)
+	if err != nil || tu != 2 || eu != 1 || td != 1 || rx != 500 || tx != 1500 {
+		t.Fatalf("GetSummaryStats = (%d,%d,%d,%d,%d), err=%v", tu, eu, td, rx, tx, err)
+	}
+
+	t0 := time.Now().UTC().Truncate(time.Second)
+	if err := st.InsertTrafficSample(ctx, TrafficSample{DeviceID: d1.ID, At: t0, RxBytes: 120, TxBytes: 340}); err != nil {
+		t.Fatal(err)
+	}
+	samples, err := st.QueryTrafficSamples(ctx, "", t0.Add(-time.Minute), 10*time.Second)
+	if err != nil || len(samples) != 1 || samples[0].RxBytes != 120 || samples[0].TxBytes != 340 {
+		t.Fatalf("QueryTrafficSamples = %+v, err=%v", samples, err)
+	}
+
+	if err := st.AppendAuditLog(ctx, AuditEntry{AdminID: "adm_1", Action: "session.kick", TargetType: "device", TargetID: d1.ID, At: t0}); err != nil {
+		t.Fatal(err)
+	}
+	audits, aTotal, err := st.ListAuditLogs(ctx, 10, 0)
+	if err != nil || aTotal != 1 || len(audits) != 1 || audits[0].Action != "session.kick" {
+		t.Fatalf("ListAuditLogs = %+v, total=%d, err=%v", audits, aTotal, err)
+	}
+}
