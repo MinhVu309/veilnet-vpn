@@ -1,0 +1,27 @@
+[Unit]
+Description=VeilNet VPN Server
+Documentation=https://github.com/MinhVu309/veilnet-vpn
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=-/etc/veilnet/veilnet-server.env
+RuntimeDirectory=veilnet
+RuntimeDirectoryMode=0750
+StateDirectory=veilnet
+StateDirectoryMode=0750
+ConfigurationDirectory=veilnet
+ConfigurationDirectoryMode=0750
+ExecStart=/usr/local/bin/veilnet-server -c /etc/veilnet/server.yaml
+Restart=on-failure
+RestartSec=3s
+LimitNOFILE=65535
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
