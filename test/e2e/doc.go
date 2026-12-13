@@ -19,7 +19,9 @@
 // nghiệm thu VI-08 phía server) và TestServerManagedNAT (server tự bật NAT bằng
 // nat.enabled, không dùng nat.sh: ping "Internet" và ping đủ MTU, đích thấy IP
 // nguồn là IP server, dừng server thì rule và ip_forward được dọn/khôi phục, lặp
-// 3 lần). Client mã
+// 3 lần) và TestClientNetworkSwitch (VU-10: client thật cmd/veilnet đổi
+// mạng Wi-Fi → 4G → Wi-Fi, IP và gateway khác hẳn, tunnel phải ping lại
+// 10.8.0.1 dưới 20 s và client khác vẫn tới được IP ảo tĩnh của nó). Client mã
 // hóa dùng client test tối giản trong package này (TestHelperEncryptedClient
 // chạy như tiến trình con trong netns) tới khi client thật VH-04 vào main.
 // TestKick và TestRoaming dùng server điều khiển (TestHelperControlServer)
