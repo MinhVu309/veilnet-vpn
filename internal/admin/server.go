@@ -25,6 +25,9 @@ import (
 
 const maxRequestBodyBytes = 64 << 10 // 64 KB theo PLAN_TRI.md TR-06.
 
+// dummyPasswordHash dùng để chạy bcrypt khi username không tồn tại, tránh lộ tài khoản qua thời gian phản hồi (#69).
+const dummyPasswordHash = "$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW"
+
 // Store định nghĩa các thao tác lưu trữ mà Admin API cần từ tầng store.
 type Store interface {
 	GetAdminByUsername(ctx context.Context, username string) (store.Admin, error)
@@ -309,6 +312,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	adm, err := s.store.GetAdminByUsername(r.Context(), username)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
+			_ = store.VerifyPassword(dummyPasswordHash, req.Password)
 			s.limiter.recordFailure(limitKey)
 			writeError(w, http.StatusUnauthorized, "unauthorized", "tên đăng nhập hoặc mật khẩu không đúng")
 			return
@@ -340,6 +344,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookieName); err == nil {
+		s.jwt.revoke(c.Value)
+	}
 	setSessionCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -484,6 +491,8 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if existing.Enabled && !updated.Enabled {
 		s.disableUserDevices(r.Context(), updated.ID)
+	} else if !existing.Enabled && updated.Enabled {
+		s.enableUserDevices(r.Context(), updated.ID)
 	}
 	s.recordAudit(r.Context(), "user.update", "user", updated.ID, map[string]any{"enabled": updated.Enabled})
 	writeJSON(w, http.StatusOK, toUserDTO(updated))
@@ -520,6 +529,25 @@ func (s *Server) disableUserDevices(ctx context.Context, userID string) {
 	}
 }
 
+func (s *Server) enableUserDevices(ctx context.Context, userID string) {
+	if s.core == nil {
+		return
+	}
+	devs, err := s.store.ListDevicesByUser(ctx, userID)
+	if err != nil {
+		s.log.Warn("không lấy được danh sách thiết bị khi mở khóa user", "user_id", userID, "err", err)
+		return
+	}
+	for _, d := range devs {
+		if !d.Enabled {
+			continue
+		}
+		if err := s.core.EnableDevice(d.ID); err != nil {
+			s.log.Warn("EnableDevice thất bại", "device_id", d.ID, "err", err)
+		}
+	}
+}
+
 func (s *Server) handleListUserDevices(w http.ResponseWriter, r *http.Request) {
 	userID := chi.URLParam(r, "id")
 	if _, err := s.store.GetUser(r.Context(), userID); err != nil {
@@ -538,6 +566,21 @@ func (s *Server) handleListUserDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (s *Server) parseClientStaticIP(raw string) (netip.Addr, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return netip.Addr{}, errors.New("staticIp không được là chuỗi rỗng; bỏ qua hoặc dùng null để cấp động")
+	}
+	addr, err := netip.ParseAddr(trimmed)
+	if err != nil || !addr.Is4() {
+		return netip.Addr{}, errors.New("staticIp phải là địa chỉ IPv4 hợp lệ")
+	}
+	if !s.network.Contains(addr) || addr == s.network.Addr() || addr == s.network.Addr().Next() {
+		return netip.Addr{}, fmt.Errorf("staticIp %s phải là địa chỉ client trong dải %s", addr, s.network)
+	}
+	return addr, nil
+}
+
 func (s *Server) handleCreateDevice(w http.ResponseWriter, r *http.Request) {
 	userID := chi.URLParam(r, "id")
 	if _, err := s.store.GetUser(r.Context(), userID); err != nil {
@@ -545,9 +588,9 @@ func (s *Server) handleCreateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name      string `json:"name"`
-		PublicKey string `json:"publicKey"`
-		StaticIP  string `json:"staticIp"`
+		Name      string  `json:"name"`
+		PublicKey string  `json:"publicKey"`
+		StaticIP  *string `json:"staticIp"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeDecodeError(w, err)
@@ -560,14 +603,10 @@ func (s *Server) handleCreateDevice(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var staticAddr netip.Addr
-	if rawIP := strings.TrimSpace(req.StaticIP); rawIP != "" {
-		addr, err := netip.ParseAddr(rawIP)
-		if err != nil || !addr.Is4() {
-			writeError(w, http.StatusBadRequest, "invalid_input", "staticIp phải là địa chỉ IPv4 hợp lệ")
-			return
-		}
-		if !s.network.Contains(addr) || addr == s.network.Addr() || addr == s.network.Addr().Next() {
-			writeError(w, http.StatusBadRequest, "invalid_input", fmt.Sprintf("staticIp %s phải là địa chỉ client trong dải %s", addr, s.network))
+	if req.StaticIP != nil {
+		addr, err := s.parseClientStaticIP(*req.StaticIP)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 			return
 		}
 		staticAddr = addr
@@ -688,21 +727,12 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "invalid_input", "staticIp phải là chuỗi IPv4 hoặc null")
 				return
 			}
-			ipStr = strings.TrimSpace(ipStr)
-			if ipStr == "" {
-				staticIP = netip.Addr{}
-			} else {
-				addr, err := netip.ParseAddr(ipStr)
-				if err != nil || !addr.Is4() {
-					writeError(w, http.StatusBadRequest, "invalid_input", "staticIp phải là địa chỉ IPv4 hợp lệ")
-					return
-				}
-				if !s.network.Contains(addr) || addr == s.network.Addr() || addr == s.network.Addr().Next() {
-					writeError(w, http.StatusBadRequest, "invalid_input", fmt.Sprintf("staticIp %s phải là địa chỉ client trong dải %s", addr, s.network))
-					return
-				}
-				staticIP = addr
+			addr, err := s.parseClientStaticIP(ipStr)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+				return
 			}
+			staticIP = addr
 		}
 	}
 
@@ -710,9 +740,15 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	if existing.Enabled && !enabled && s.core != nil {
-		if err := s.core.DisableDevice(id); err != nil {
-			s.log.Warn("DisableDevice thất bại", "device_id", id, "err", err)
+	if s.core != nil {
+		if existing.Enabled && !enabled {
+			if err := s.core.DisableDevice(id); err != nil {
+				s.log.Warn("DisableDevice thất bại", "device_id", id, "err", err)
+			}
+		} else if !existing.Enabled && enabled {
+			if err := s.core.EnableDevice(id); err != nil {
+				s.log.Warn("EnableDevice thất bại", "device_id", id, "err", err)
+			}
 		}
 	}
 	s.recordAudit(r.Context(), "device.update", "device", id, map[string]any{"enabled": enabled})
