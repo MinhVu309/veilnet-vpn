@@ -263,6 +263,9 @@ func TestRouterHandshakeAndPing(t *testing.T) {
 		t.Fatal("client không nhận được pong")
 	}
 
+	// Router tăng TxBytes sau khi WriteTo xong, nên client có thể nhận pong
+	// trước khi bộ đếm kịp tăng: chờ bộ đếm thay vì đọc ngay.
+	waitFor(t, func() bool { return h.m.ListSessions()[0].TxBytes == uint64(len(pong)) })
 	info := h.m.ListSessions()[0]
 	if info.DeviceID != "dev-a" || info.RxBytes != uint64(len(ping)) || info.TxBytes != uint64(len(pong)) {
 		t.Fatalf("SessionInfo = %+v", info)
