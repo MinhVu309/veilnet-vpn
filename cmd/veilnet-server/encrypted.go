@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/MinhVu309/veilnet-vpn/internal/admin"
 	"github.com/MinhVu309/veilnet-vpn/internal/config"
 	"github.com/MinhVu309/veilnet-vpn/internal/crypto"
 	"github.com/MinhVu309/veilnet-vpn/internal/ipam"
@@ -116,21 +117,34 @@ func newInitLimiter(l config.InitLimit) (*crypto.InitLimiter, error) {
 	return lim, nil
 }
 
-// deviceSource chọn nguồn thiết bị: --peers (lab, không ghi lịch sử) hoặc
-// SQLite ở cfg.DB (TR-07). closeFn đóng store sau khi server dừng.
-func deviceSource(ctx context.Context, cfg *config.Server, o options) (lookup server.DeviceLookup, rec server.SessionRecorder, guard crypto.TimestampGuard, desc string, closeFn func() error, err error) {
+// devices là nguồn thiết bị server dùng: --peers (lab, không ghi lịch sử,
+// không có admin API) hoặc SQLite ở cfg.DB (TR-07).
+type devices struct {
+	lookup server.DeviceLookup
+	rec    server.SessionRecorder
+	guard  crypto.TimestampGuard
+	admin  admin.Store // nil khi chạy --peers
+	desc   string
+	close  func() error // đóng store sau khi server dừng
+}
+
+// deviceSource chọn nguồn thiết bị theo cờ --peers hoặc cfg.DB.
+func deviceSource(ctx context.Context, cfg *config.Server, o options) (devices, error) {
 	if o.peersPath != "" {
 		lookup, n, err := loadPeers(o.peersPath)
 		if err != nil {
-			return nil, nil, nil, "", nil, err
+			return devices{}, err
 		}
-		return lookup, nil, nil, fmt.Sprintf("--peers (%d thiết bị)", n), func() error { return nil }, nil
+		return devices{lookup: lookup, desc: fmt.Sprintf("--peers (%d thiết bị)", n), close: func() error { return nil }}, nil
 	}
 	st, err := store.OpenSQLiteContext(ctx, cfg.DB)
 	if err != nil {
-		return nil, nil, nil, "", nil, fmt.Errorf("mở store %s: %w", cfg.DB, err)
+		return devices{}, fmt.Errorf("mở store %s: %w", cfg.DB, err)
 	}
-	return storeLookup(st), st, store.NewTimestampGuard(st), "sqlite " + cfg.DB, st.Close, nil
+	return devices{
+		lookup: storeLookup(st), rec: st, guard: store.NewTimestampGuard(st), admin: st,
+		desc: "sqlite " + cfg.DB, close: st.Close,
+	}, nil
 }
 
 // runEncrypted chạy server mã hóa: handshake thật (VI-05) + Router (VU-07/08).
@@ -143,12 +157,13 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 	if err != nil {
 		return err
 	}
-	lookup, rec, guard, desc, closeStore, err := deviceSource(ctx, cfg, o)
+	src, err := deviceSource(ctx, cfg, o)
 	if err != nil {
 		return err
 	}
-	// Đóng store sau cùng: Router.Run gọi Manager.Shutdown để ghi kết thúc phiên trước khi trả về.
-	defer func() { err = errors.Join(err, closeStore()) }()
+	// Đóng store sau cùng: Router.Run gọi Manager.Shutdown để ghi kết thúc
+	// phiên, admin API cũng dừng trước khi serveEncryptedWithGuard trả về.
+	defer func() { err = errors.Join(err, src.close()) }()
 	dev, err := tun.OpenIPv4(cfg.TUN.Name, cfg.TUN.MTU, cfg.ServerPrefix())
 	if err != nil {
 		return fmt.Errorf("mở TUN: %w", err)
@@ -165,20 +180,23 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 		return errors.Join(fmt.Errorf("mở UDP %s: %w", cfg.Listen, err), dev.Close())
 	}
 	log.Info("veilnet-server đã chạy (mã hóa)", "version", config.Version, "listen", cfg.Listen,
-		"tun", dev.Name(), "server_ip", cfg.ServerPrefix(), "devices", desc,
+		"tun", dev.Name(), "server_ip", cfg.ServerPrefix(), "devices", src.desc,
 		"public_key", crypto.EncodeKey(local.Public))
-	return serveEncryptedWithGuard(ctx, cfg, local, lookup, rec, guard, limiter, conn, dev, log)
+	// Admin nghe ở IP server trong VPN nên chỉ bật sau khi TUN đã có địa chỉ.
+	startAdmin := newAdminStarter(cfg, src.admin, local.Public, log)
+	return serveEncryptedWithGuard(ctx, cfg, local, src.lookup, src.rec, src.guard, limiter, conn, dev, log, startAdmin)
 }
 
 // serveEncrypted dựng Manager, CryptoHandshaker, Router trên conn/dev đã mở và
 // chạy tới khi ctx bị hủy. Tách riêng để test được không cần TUN thật.
 func serveEncrypted(ctx context.Context, cfg *config.Server, local crypto.KeyPair, lookup server.DeviceLookup,
 	rec server.SessionRecorder, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger) error {
-	return serveEncryptedWithGuard(ctx, cfg, local, lookup, rec, nil, limiter, conn, dev, log)
+	return serveEncryptedWithGuard(ctx, cfg, local, lookup, rec, nil, limiter, conn, dev, log, nil)
 }
 
 func serveEncryptedWithGuard(ctx context.Context, cfg *config.Server, local crypto.KeyPair, lookup server.DeviceLookup,
-	rec server.SessionRecorder, guard crypto.TimestampGuard, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger) error {
+	rec server.SessionRecorder, guard crypto.TimestampGuard, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger,
+	startAdmin adminStarter) (err error) {
 	pool, err := ipam.NewPool(cfg.Network)
 	if err != nil {
 		return errors.Join(fmt.Errorf("ipam: %w", err), conn.Close(), dev.Close())
@@ -199,6 +217,14 @@ func serveEncryptedWithGuard(ctx context.Context, cfg *config.Server, local cryp
 	r, err := server.NewRouter(conn, dev, mgr, hs, cfg.Network, log)
 	if err != nil {
 		return errors.Join(err, conn.Close(), dev.Close())
+	}
+	if startAdmin != nil {
+		stopAdmin, err := startAdmin(ctx, mgr)
+		if err != nil {
+			return errors.Join(err, conn.Close(), dev.Close())
+		}
+		// Dừng admin sau khi Router trả về, trước khi runEncrypted đóng store.
+		defer func() { err = errors.Join(err, stopAdmin()) }()
 	}
 	err = r.Run(ctx)
 	log.Info("veilnet-server dừng", "dropped", r.Dropped())

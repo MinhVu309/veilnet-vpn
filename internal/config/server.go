@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -98,6 +99,12 @@ type TUN struct {
 type Admin struct {
 	Listen    []netip.AddrPort
 	JWTSecret string `json:"-"` // từ VEILNET_JWT_SECRET
+	// Endpoint là địa chỉ public `host:port` ghi vào veilnet.yaml mà admin
+	// API sinh cho thiết bị mới; trống thì admin dùng giá trị mặc định của nó.
+	Endpoint string
+	// WebDir là thư mục web admin đã build (web/admin/dist, gói release để ở
+	// web-admin/); trống thì dùng trang tạm nhúng trong binary.
+	WebDir string
 }
 
 // ServerIP trả IP ảo của server: địa chỉ đầu tiên sau địa chỉ mạng.
@@ -134,7 +141,9 @@ type fileServer struct {
 		StateDir     string `yaml:"stateDir"`
 	} `yaml:"nat"`
 	Admin struct {
-		Listen []string `yaml:"listen"`
+		Listen   []string `yaml:"listen"`
+		Endpoint string   `yaml:"endpoint"`
+		WebDir   string   `yaml:"webDir"`
 	} `yaml:"admin"`
 }
 
@@ -275,6 +284,8 @@ func (raw *fileServer) build(jwtSecret string) (*Server, error) {
 
 	if cfg.Network.IsValid() {
 		errs = append(errs, cfg.buildAdmin(raw.Admin.Listen)...)
+		errs = append(errs, cfg.buildAdminEndpoint(raw.Admin.Endpoint)...)
+		cfg.Admin.WebDir = strings.TrimSpace(raw.Admin.WebDir)
 	}
 	if jwtSecret != "" && len(jwtSecret) < minJWTSecretLen {
 		errs = append(errs, invalid("%s cần ít nhất %d ký tự", EnvJWTSecret, minJWTSecretLen))
@@ -355,6 +366,23 @@ func (s *Server) buildAdmin(listen []string) []error {
 		s.Admin.Listen = append(s.Admin.Listen, ap)
 	}
 	return errs
+}
+
+// buildAdminEndpoint kiểm admin.endpoint: `host:port`, host là IP hoặc tên miền.
+func (s *Server) buildAdminEndpoint(endpoint string) []error {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil || host == "" {
+		return []error{invalid("admin.endpoint %q: cần dạng host:port", endpoint)}
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+		return []error{invalid("admin.endpoint %q: cổng phải trong 1..65535", endpoint)}
+	}
+	s.Admin.Endpoint = endpoint
+	return nil
 }
 
 // checkIfName kiểm tên interface; field là tên trường YAML để báo lỗi.

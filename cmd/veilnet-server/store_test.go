@@ -77,16 +77,17 @@ func TestDeviceSourceSQLite(t *testing.T) {
 	ctx := context.Background()
 	kp, _ := crypto.GenerateKeyPair()
 	cfg := &config.Server{DB: filepath.Join(t.TempDir(), "veilnet.db")}
-	lookup, rec, guard, desc, closeFn, err := deviceSource(ctx, cfg, options{})
+	src, err := deviceSource(ctx, cfg, options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := rec.(*store.SQLiteStore)
-	if guard == nil {
-		t.Fatal("guard phải khác nil khi dùng SQLite")
+	lookup, closeFn := src.lookup, src.close
+	st := src.rec.(*store.SQLiteStore)
+	if src.guard == nil || src.admin == nil {
+		t.Fatal("guard và admin phải khác nil khi dùng SQLite")
 	}
-	if !strings.Contains(desc, "sqlite") {
-		t.Fatalf("desc = %q", desc)
+	if !strings.Contains(src.desc, "sqlite") {
+		t.Fatalf("desc = %q", src.desc)
 	}
 	if err := st.CreateUser(ctx, store.User{ID: "u1", FullName: "An", Email: "an@example.com", Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -111,7 +112,7 @@ func TestDeviceSourceSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.DB = filepath.Join(notDir, "x.db") // cha là file thường
-	if _, _, _, _, _, err := deviceSource(ctx, cfg, options{}); err == nil || !strings.Contains(err.Error(), "mở store") {
+	if _, err := deviceSource(ctx, cfg, options{}); err == nil || !strings.Contains(err.Error(), "mở store") {
 		t.Fatalf("DB không mở được phải lỗi: %v", err)
 	}
 }
@@ -310,7 +311,7 @@ func TestServeEncryptedSQLiteReplayAcrossRestart(t *testing.T) {
 		runCtx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() {
-			done <- serveEncryptedWithGuard(runCtx, cfg, serverKP, storeLookup(st), st, store.NewTimestampGuard(st), nil, conn, dev, log)
+			done <- serveEncryptedWithGuard(runCtx, cfg, serverKP, storeLookup(st), st, store.NewTimestampGuard(st), nil, conn, dev, log, nil)
 		}()
 		var once sync.Once
 		var stopErr error

@@ -15,7 +15,7 @@ Tài liệu cho VU-02. Định dạng gói và handshake xem `docs/protocol.md`;
 
 - **Data plane:** gói IP từ TUN → mã hóa ChaCha20-Poly1305 → bọc vào gói DATA trên UDP → bên kia giải mã → ghi vào TUN. Ở server, gói đi Internet được NAT, gói tới IP ảo khác được chuyển sang phiên của client đó.
 - **Control plane:** handshake Noise IK rút gọn (X25519 + HKDF-SHA256) xác thực client bằng khóa công khai, sinh khóa phiên, server trả TunnelConfig (IP ảo, prefix, MTU, DNS, keepalive).
-- **Quản trị:** admin API (chi, JWT trong cookie) và web admin React nhúng trong binary server, chạy chung tiến trình, chỉ nghe `10.8.0.1:8080` và `127.0.0.1:8080` (D09).
+- **Quản trị:** admin API (chi, JWT trong cookie) và web admin React chạy chung tiến trình server, chỉ nghe `10.8.0.1:8080` và `127.0.0.1:8080` (D09). Server chỉ bật admin khi dùng SQLite (không bật với `--peers`) và có `VEILNET_JWT_SECRET`; admin bật sau khi TUN có địa chỉ, thu thập lưu lượng mỗi 10 s, và dừng trước khi đóng store. Web admin đã build đặt ở `admin.webDir` (gói release: `web-admin/`); không đặt thì binary trả trang tạm nhúng sẵn.
 
 ## 2. Thành phần và chủ package
 

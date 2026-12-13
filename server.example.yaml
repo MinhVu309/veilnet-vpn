@@ -9,4 +9,11 @@ initLimit: { rate: 1, burst: 5, globalRate: 500, globalBurst: 1000 }
 # Server tự bật ip_forward, NAT và MSS clamp khi chạy rồi dọn khi dừng (cần root, Linux).
 # Mặc định tắt; wanInterface trống = tự dò theo default route. Không dùng cùng deploy/nat.sh.
 nat: { enabled: false, wanInterface: "", stateDir: /run/veilnet }
-admin: { listen: [10.8.0.1:8080, 127.0.0.1:8080] }
+# Admin API + web admin chỉ nghe IP server trong VPN và loopback (D09); JWT secret
+# đặt qua env VEILNET_JWT_SECRET (>= 32 ký tự), không có thì server không bật admin.
+# endpoint: địa chỉ public ghi vào veilnet.yaml mà admin sinh cho thiết bị mới.
+# webDir: web admin đã build (gói release: web-admin/); trống = trang tạm trong binary.
+admin:
+  listen: [10.8.0.1:8080, 127.0.0.1:8080]
+  endpoint: 203.0.113.10:51900
+  webDir: /usr/local/share/veilnet/web-admin
