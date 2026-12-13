@@ -118,19 +118,19 @@ func newInitLimiter(l config.InitLimit) (*crypto.InitLimiter, error) {
 
 // deviceSource chọn nguồn thiết bị: --peers (lab, không ghi lịch sử) hoặc
 // SQLite ở cfg.DB (TR-07). closeFn đóng store sau khi server dừng.
-func deviceSource(ctx context.Context, cfg *config.Server, o options) (lookup server.DeviceLookup, rec server.SessionRecorder, desc string, closeFn func() error, err error) {
+func deviceSource(ctx context.Context, cfg *config.Server, o options) (lookup server.DeviceLookup, rec server.SessionRecorder, guard crypto.TimestampGuard, desc string, closeFn func() error, err error) {
 	if o.peersPath != "" {
 		lookup, n, err := loadPeers(o.peersPath)
 		if err != nil {
-			return nil, nil, "", nil, err
+			return nil, nil, nil, "", nil, err
 		}
-		return lookup, nil, fmt.Sprintf("--peers (%d thiết bị)", n), func() error { return nil }, nil
+		return lookup, nil, nil, fmt.Sprintf("--peers (%d thiết bị)", n), func() error { return nil }, nil
 	}
 	st, err := store.OpenSQLiteContext(ctx, cfg.DB)
 	if err != nil {
-		return nil, nil, "", nil, fmt.Errorf("mở store %s: %w", cfg.DB, err)
+		return nil, nil, nil, "", nil, fmt.Errorf("mở store %s: %w", cfg.DB, err)
 	}
-	return storeLookup(st), st, "sqlite " + cfg.DB, st.Close, nil
+	return storeLookup(st), st, store.NewTimestampGuard(st), "sqlite " + cfg.DB, st.Close, nil
 }
 
 // runEncrypted chạy server mã hóa: handshake thật (VI-05) + Router (VU-07/08).
@@ -143,7 +143,7 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 	if err != nil {
 		return err
 	}
-	lookup, rec, desc, closeStore, err := deviceSource(ctx, cfg, o)
+	lookup, rec, guard, desc, closeStore, err := deviceSource(ctx, cfg, o)
 	if err != nil {
 		return err
 	}
@@ -167,13 +167,18 @@ func runEncrypted(ctx context.Context, cfg *config.Server, o options, log *slog.
 	log.Info("veilnet-server đã chạy (mã hóa)", "version", config.Version, "listen", cfg.Listen,
 		"tun", dev.Name(), "server_ip", cfg.ServerPrefix(), "devices", desc,
 		"public_key", crypto.EncodeKey(local.Public))
-	return serveEncrypted(ctx, cfg, local, lookup, rec, limiter, conn, dev, log)
+	return serveEncryptedWithGuard(ctx, cfg, local, lookup, rec, guard, limiter, conn, dev, log)
 }
 
 // serveEncrypted dựng Manager, CryptoHandshaker, Router trên conn/dev đã mở và
 // chạy tới khi ctx bị hủy. Tách riêng để test được không cần TUN thật.
 func serveEncrypted(ctx context.Context, cfg *config.Server, local crypto.KeyPair, lookup server.DeviceLookup,
 	rec server.SessionRecorder, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger) error {
+	return serveEncryptedWithGuard(ctx, cfg, local, lookup, rec, nil, limiter, conn, dev, log)
+}
+
+func serveEncryptedWithGuard(ctx context.Context, cfg *config.Server, local crypto.KeyPair, lookup server.DeviceLookup,
+	rec server.SessionRecorder, guard crypto.TimestampGuard, limiter server.InitLimiter, conn net.PacketConn, dev tun.Device, log *slog.Logger) error {
 	pool, err := ipam.NewPool(cfg.Network)
 	if err != nil {
 		return errors.Join(fmt.Errorf("ipam: %w", err), conn.Close(), dev.Close())
@@ -190,6 +195,7 @@ func serveEncrypted(ctx context.Context, cfg *config.Server, local crypto.KeyPai
 	if err != nil {
 		return errors.Join(err, conn.Close(), dev.Close())
 	}
+	hs.SetTimestampGuard(guard)
 	r, err := server.NewRouter(conn, dev, mgr, hs, cfg.Network, log)
 	if err != nil {
 		return errors.Join(err, conn.Close(), dev.Close())
