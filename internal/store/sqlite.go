@@ -656,6 +656,279 @@ func (s *SQLiteStore) InsertTrafficSample(ctx context.Context, sample TrafficSam
 	return nil
 }
 
+// ListSessionHistory truy vấn lịch sử phiên VPN theo khoảng thời gian và thiết bị (mới nhất trước).
+func (s *SQLiteStore) ListSessionHistory(ctx context.Context, deviceID string, from, to time.Time, limit, offset int) ([]SessionRecord, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var conds []string
+	var args []any
+	if trimmed := strings.TrimSpace(deviceID); trimmed != "" {
+		conds = append(conds, "device_id = ?")
+		args = append(args, trimmed)
+	}
+	if !from.IsZero() {
+		conds = append(conds, "started_at >= ?")
+		args = append(args, formatTime(from))
+	}
+	if !to.IsZero() {
+		conds = append(conds, "started_at <= ?")
+		args = append(args, formatTime(to))
+	}
+
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = " WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	countQuery := "SELECT COUNT(*) FROM sessions" + whereClause
+	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count session history: %w", mapSQLiteErr(err))
+	}
+
+	listQuery := `SELECT id, device_id, endpoint, virtual_ip, started_at, ended_at, rx_bytes, tx_bytes, COALESCE(end_reason, '')
+		FROM sessions` + whereClause + ` ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`
+	queryArgs := append(append([]any(nil), args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, listQuery, queryArgs...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list session history: %w", mapSQLiteErr(err))
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []SessionRecord
+	for rows.Next() {
+		var (
+			rec        SessionRecord
+			ipStr      string
+			startedStr string
+			endedStr   sql.NullString
+			rx, tx     int64
+		)
+		if err := rows.Scan(&rec.ID, &rec.DeviceID, &rec.Endpoint, &ipStr, &startedStr, &endedStr, &rx, &tx, &rec.EndReason); err != nil {
+			return nil, 0, fmt.Errorf("scan session history: %w", err)
+		}
+		if ipStr != "" {
+			addr, err := netip.ParseAddr(ipStr)
+			if err != nil {
+				return nil, 0, fmt.Errorf("parse session virtual_ip %q: %w", ipStr, err)
+			}
+			rec.VirtualIP = addr
+		}
+		rec.StartedAt, err = parseTime(startedStr)
+		if err != nil {
+			return nil, 0, fmt.Errorf("parse session started_at: %w", err)
+		}
+		if endedStr.Valid && endedStr.String != "" {
+			t, err := parseTime(endedStr.String)
+			if err != nil {
+				return nil, 0, fmt.Errorf("parse session ended_at: %w", err)
+			}
+			rec.EndedAt = &t
+		}
+		if rx > 0 {
+			rec.RxBytes = uint64(rx)
+		}
+		if tx > 0 {
+			rec.TxBytes = uint64(tx)
+		}
+		out = append(out, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate session history: %w", err)
+	}
+	return out, total, nil
+}
+
+// GetSummaryStats trả về số liệu tổng hợp người dùng, thiết bị và lưu lượng các phiên đã ghi nhận.
+func (s *SQLiteStore) GetSummaryStats(ctx context.Context) (totalUsers, enabledUsers, totalDevices int, totalRx, totalTx uint64, err error) {
+	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END), 0) FROM users").Scan(&totalUsers, &enabledUsers); err != nil {
+		return 0, 0, 0, 0, 0, fmt.Errorf("query user summary: %w", mapSQLiteErr(err))
+	}
+	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM devices").Scan(&totalDevices); err != nil {
+		return 0, 0, 0, 0, 0, fmt.Errorf("query device summary: %w", mapSQLiteErr(err))
+	}
+	var rxSum, txSum int64
+	if err = s.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(rx_bytes), 0), COALESCE(SUM(tx_bytes), 0) FROM sessions WHERE ended_at IS NOT NULL").Scan(&rxSum, &txSum); err != nil {
+		return 0, 0, 0, 0, 0, fmt.Errorf("query traffic summary: %w", mapSQLiteErr(err))
+	}
+	if rxSum > 0 {
+		totalRx = uint64(rxSum)
+	}
+	if txSum > 0 {
+		totalTx = uint64(txSum)
+	}
+	return totalUsers, enabledUsers, totalDevices, totalRx, totalTx, nil
+}
+
+// QueryTrafficSamples truy vấn các mẫu lưu lượng từ thời điểm since.
+// Nếu bucket > 10s, dữ liệu được gộp nhóm theo khung thời gian (5 phút cho 24h, 1 giờ cho 7d).
+func (s *SQLiteStore) QueryTrafficSamples(ctx context.Context, deviceID string, since time.Time, bucket time.Duration) ([]TrafficSample, error) {
+	trimmed := strings.TrimSpace(deviceID)
+	sinceStr := formatTime(since)
+	bucketSec := int64(bucket / time.Second)
+
+	if bucketSec > 10 {
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if trimmed != "" {
+			rows, err = s.db.QueryContext(
+				ctx,
+				`SELECT bucket_ts, COALESCE(SUM(max_rx), 0), COALESCE(SUM(max_tx), 0)
+					FROM (
+						SELECT device_id,
+							(CAST(strftime('%s', at) AS INTEGER) / ?) * ? AS bucket_ts,
+							MAX(rx) AS max_rx,
+							MAX(tx) AS max_tx
+						FROM traffic_samples
+						WHERE at >= ? AND device_id = ?
+						GROUP BY device_id, bucket_ts
+					)
+					GROUP BY bucket_ts
+					ORDER BY bucket_ts ASC`,
+				bucketSec, bucketSec, sinceStr, trimmed,
+			)
+		} else {
+			rows, err = s.db.QueryContext(
+				ctx,
+				`SELECT bucket_ts, COALESCE(SUM(max_rx), 0), COALESCE(SUM(max_tx), 0)
+					FROM (
+						SELECT device_id,
+							(CAST(strftime('%s', at) AS INTEGER) / ?) * ? AS bucket_ts,
+							MAX(rx) AS max_rx,
+							MAX(tx) AS max_tx
+						FROM traffic_samples
+						WHERE at >= ?
+						GROUP BY device_id, bucket_ts
+					)
+					GROUP BY bucket_ts
+					ORDER BY bucket_ts ASC`,
+				bucketSec, bucketSec, sinceStr,
+			)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("query bucketed traffic samples: %w", mapSQLiteErr(err))
+		}
+		defer func() { _ = rows.Close() }()
+
+		var out []TrafficSample
+		for rows.Next() {
+			var (
+				bucketEpoch int64
+				rx, tx      int64
+			)
+			if err := rows.Scan(&bucketEpoch, &rx, &tx); err != nil {
+				return nil, fmt.Errorf("scan bucketed traffic sample: %w", err)
+			}
+			sample := TrafficSample{DeviceID: trimmed, At: time.Unix(bucketEpoch, 0).UTC()}
+			if rx > 0 {
+				sample.RxBytes = uint64(rx)
+			}
+			if tx > 0 {
+				sample.TxBytes = uint64(tx)
+			}
+			out = append(out, sample)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate bucketed traffic samples: %w", err)
+		}
+		return out, nil
+	}
+
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if trimmed != "" {
+		rows, err = s.db.QueryContext(ctx, "SELECT device_id, at, rx, tx FROM traffic_samples WHERE device_id = ? AND at >= ? ORDER BY at ASC", trimmed, sinceStr)
+	} else {
+		rows, err = s.db.QueryContext(ctx, "SELECT '', at, COALESCE(SUM(rx), 0), COALESCE(SUM(tx), 0) FROM traffic_samples WHERE at >= ? GROUP BY at ORDER BY at ASC", sinceStr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query traffic samples: %w", mapSQLiteErr(err))
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []TrafficSample
+	for rows.Next() {
+		var (
+			sample TrafficSample
+			atStr  string
+			rx, tx int64
+		)
+		if err := rows.Scan(&sample.DeviceID, &atStr, &rx, &tx); err != nil {
+			return nil, fmt.Errorf("scan traffic sample: %w", err)
+		}
+		sample.At, err = parseTime(atStr)
+		if err != nil {
+			return nil, fmt.Errorf("parse traffic sample time: %w", err)
+		}
+		if rx > 0 {
+			sample.RxBytes = uint64(rx)
+		}
+		if tx > 0 {
+			sample.TxBytes = uint64(tx)
+		}
+		out = append(out, sample)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate traffic samples: %w", err)
+	}
+	return out, nil
+}
+
+// ListAuditLogs truy vấn nhật ký kiểm toán theo thứ tự mới nhất trước.
+func (s *SQLiteStore) ListAuditLogs(ctx context.Context, limit, offset int) ([]AuditEntry, int, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_log").Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count audit logs: %w", mapSQLiteErr(err))
+	}
+
+	rows, err := s.db.QueryContext(
+		ctx,
+		"SELECT id, admin_id, action, target_type, target_id, at, detail_json FROM audit_log ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",
+		limit,
+		offset,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list audit logs: %w", mapSQLiteErr(err))
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []AuditEntry
+	for rows.Next() {
+		var (
+			entry AuditEntry
+			atStr string
+		)
+		if err := rows.Scan(&entry.ID, &entry.AdminID, &entry.Action, &entry.TargetType, &entry.TargetID, &atStr, &entry.DetailJSON); err != nil {
+			return nil, 0, fmt.Errorf("scan audit log: %w", err)
+		}
+		entry.At, err = parseTime(atStr)
+		if err != nil {
+			return nil, 0, fmt.Errorf("parse audit log time: %w", err)
+		}
+		out = append(out, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate audit logs: %w", err)
+	}
+	return out, total, nil
+}
+
 // AppendAuditLog ghi một bản ghi kiểm toán thao tác của quản trị viên.
 func (s *SQLiteStore) AppendAuditLog(ctx context.Context, entry AuditEntry) error {
 	if entry.At.IsZero() {

@@ -54,19 +54,24 @@
 ### `DELETE /api/v1/devices/{id}` -> Gọi `Core.DisableDevice` và xóa thiết bị (giữ lịch sử `sessions`) -> **Response `204 No Content`**.
 
 ## 6. Phiên kết nối, Thống kê & Nhật ký kiểm toán
-### `GET /api/v1/sessions` (từ `Core.ListSessions`)
+### `GET /api/v1/sessions` (từ `Core.ListSessions`, ghép `userId` và `deviceName` từ SQLite)
 - **Response `200 OK`:** `{"items":[{"deviceId":"dev_7f82c10e9a4b3d11","userId":"usr_019a7c21b4f08e12","deviceName":"Laptop Ubuntu","endpoint":"113.161.72.14:49152","virtualIp":"10.8.0.10","connectedAt":"2026-12-09T14:00:00Z","lastHandshakeAt":"2026-12-09T14:29:45Z","rxBytes":1048576,"txBytes":5242880}]}`
 
-### `POST /api/v1/sessions/{deviceId}/kick` -> Gọi `Core.Kick` và ghi `audit_log` -> **Response `204 No Content`**.
+### `POST /api/v1/sessions/{deviceId}/kick`
+- Ngắt phiên trực tuyến qua `Core.Kick(deviceId, "kick")` và ghi `audit_log` (`action: "session.kick"`).
+- **Response `204 No Content`** nếu ngắt thành công; **`404 Not Found`** nếu thiết bị không có phiên trực tuyến.
 
-### `GET /api/v1/sessions/history?from=&to=&deviceId=&limit=50&offset=0` (`endReason`: `kick` | `disabled` | `timeout` | `disconnect` | `shutdown`)
-- **Response `200 OK`:** `{"items":[{"id":42,"deviceId":"dev_7f82c10e9a4b3d11","endpoint":"113.161.72.14:49152","virtualIp":"10.8.0.10","startedAt":"2026-12-09T13:00:00Z","endedAt":"2026-12-09T14:15:00Z","rxBytes":8388608,"txBytes":16777216,"endReason":"disconnect"}],"limit":50,"offset":0}`
+### `GET /api/v1/sessions/history?from=&to=&deviceId=&limit=50&offset=0`
+- Lọc lịch sử phiên theo `deviceId` và khoảng thời gian `from`/`to` (`RFC3339`); `endReason`: `kick` | `disabled` | `timeout` | `disconnect` | `shutdown`.
+- **Response `200 OK`:** `{"items":[{"id":42,"deviceId":"dev_7f82c10e9a4b3d11","endpoint":"113.161.72.14:49152","virtualIp":"10.8.0.10","startedAt":"2026-12-09T13:00:00Z","endedAt":"2026-12-09T14:15:00Z","rxBytes":8388608,"txBytes":16777216,"endReason":"disconnect"}],"total":1,"limit":50,"offset":0}`
 
 ### `GET /api/v1/stats/summary`
 - **Response `200 OK`:** `{"totalUsers":12,"enabledUsers":11,"totalDevices":18,"activeSessions":5,"totalRxBytes":1073741824,"totalTxBytes":2147483648}`
 
-### `GET /api/v1/stats/traffic?deviceId=&range=24h` (`range`: `1h` | `24h` | `7d`, mẫu 10s/lần, lưu 7 ngày)
+### `GET /api/v1/stats/traffic?deviceId=&range=24h`
+- Thu thập mỗi 10s (lưu 7 ngày). Gộp theo `range`: `1h` giữ 10s, `24h` gộp khung **5 phút**, `7d` gộp khung **1 giờ**.
+- **Lưu ý dữ liệu:** `rxBytes` và `txBytes` là **giá trị cộng dồn theo phiên** (bắt đầu từ `0` mỗi khi thiết bị thiết lập phiên mới).
 - **Response `200 OK`:** `{"deviceId":"dev_7f82c10e9a4b3d11","range":"24h","points":[{"at":"2026-12-09T14:20:00Z","rxBytes":512000,"txBytes":2048000}]}`
 
 ### `GET /api/v1/audit?limit=100&offset=0`
-- **Response `200 OK`:** `{"items":[{"id":15,"adminId":"adm_a81605123bab1e0a5463f0d5","action":"device.create","targetType":"device","targetId":"dev_7f82c10e9a4b3d11","at":"2026-12-09T14:10:00Z","detailJson":"{\"userId\":\"usr_019a7c21b4f08e12\"}"}],"limit":100,"offset":0}`
+- **Response `200 OK`:** `{"items":[{"id":15,"adminId":"adm_a81605123bab1e0a5463f0d5","action":"session.kick","targetType":"device","targetId":"dev_7f82c10e9a4b3d11","at":"2026-12-09T14:10:00Z","detailJson":"{}"}],"total":1,"limit":100,"offset":0}`
