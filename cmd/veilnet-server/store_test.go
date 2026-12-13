@@ -77,11 +77,14 @@ func TestDeviceSourceSQLite(t *testing.T) {
 	ctx := context.Background()
 	kp, _ := crypto.GenerateKeyPair()
 	cfg := &config.Server{DB: filepath.Join(t.TempDir(), "veilnet.db")}
-	lookup, rec, desc, closeFn, err := deviceSource(ctx, cfg, options{})
+	lookup, rec, guard, desc, closeFn, err := deviceSource(ctx, cfg, options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	st := rec.(*store.SQLiteStore)
+	if guard == nil {
+		t.Fatal("guard phải khác nil khi dùng SQLite")
+	}
 	if !strings.Contains(desc, "sqlite") {
 		t.Fatalf("desc = %q", desc)
 	}
@@ -108,7 +111,7 @@ func TestDeviceSourceSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.DB = filepath.Join(notDir, "x.db") // cha là file thường
-	if _, _, _, _, err := deviceSource(ctx, cfg, options{}); err == nil || !strings.Contains(err.Error(), "mở store") {
+	if _, _, _, _, _, err := deviceSource(ctx, cfg, options{}); err == nil || !strings.Contains(err.Error(), "mở store") {
 		t.Fatalf("DB không mở được phải lỗi: %v", err)
 	}
 }
@@ -267,5 +270,162 @@ func TestServeEncryptedStoreAndLimiter(t *testing.T) {
 	s, ok := fs.GetSession(1)
 	if !ok || s.DeviceID != "dev-a" || s.VirtualIP != tc.VirtualIP || s.EndedAt == nil || s.EndReason != server.ReasonShutdown || s.RxBytes == 0 {
 		t.Fatalf("lịch sử phiên: ok=%v %+v", ok, s)
+	}
+}
+
+// TestServeEncryptedSQLiteReplayAcrossRestart kiểm tra vòng đời đầy đủ của TR-07:
+// server dùng SQLiteStore thật ghi phiên, lưu last_handshake_ts và chặn gói INIT phát lại sau khi khởi động lại server.
+func TestServeEncryptedSQLiteReplayAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "veilnet.db")
+	st1, err := store.OpenSQLiteContext(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverKP, _ := crypto.GenerateKeyPair()
+	clientKP, _ := crypto.GenerateKeyPair()
+	if err := st1.CreateUser(ctx, store.User{
+		ID: "u1", FullName: "Bình", Email: "binh@example.com", Enabled: true, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st1.CreateDevice(ctx, store.DeviceRecord{
+		ID: "dev-sql", UserID: "u1", Name: "pc", PublicKey: clientKP.Public, Enabled: true, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.ParseServer(strings.NewReader("privateKeyFile: k\ndb: "+dbPath+"\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	startInstance := func(st *store.SQLiteStore) (*net.UDPAddr, func() error) {
+		conn, listenErr := net.ListenPacket("udp4", "127.0.0.1:0")
+		if listenErr != nil {
+			t.Fatal(listenErr)
+		}
+		dev := newChanTUN()
+		runCtx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- serveEncryptedWithGuard(runCtx, cfg, serverKP, storeLookup(st), st, store.NewTimestampGuard(st), nil, conn, dev, log)
+		}()
+		var once sync.Once
+		var stopErr error
+		return conn.LocalAddr().(*net.UDPAddr), func() error {
+			once.Do(func() {
+				cancel()
+				stopErr = <-done
+			})
+			return stopErr
+		}
+	}
+
+	addr1, stop1 := startInstance(st1)
+	defer func() { _ = stop1() }()
+
+	c1, err := net.DialUDP("udp4", nil, addr1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c1.Close() }()
+
+	ini1 := crypto.NewInitiator(clientKP, serverKP.Public)
+	initPkt1, err := ini1.CreateInit(11, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawInit1 := protocol.Encode(initPkt1)
+	if _, err := c1.Write(rawInit1); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2048)
+	_ = c1.SetReadDeadline(time.Now().Add(time.Second))
+	n, err := c1.Read(buf)
+	if err != nil {
+		t.Fatalf("không nhận RESP lần 1: %v", err)
+	}
+	msg1, err := protocol.Decode(buf[:n])
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp1 := msg1.(*protocol.HandshakeResponse)
+	keys1, tc1, err := ini1.ConsumeResponse(resp1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci1, err := crypto.NewCipher(keys1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctr, out, err := ci1.Seal(make([]byte, protocol.DataHeaderLen), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocol.AppendDataHeader(out[:0], resp1.SenderIndex, ctr)
+	if _, err := c1.Write(out); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	if err := stop1(); err != nil {
+		t.Fatalf("stop1: %v", err)
+	}
+	devRec, err := st1.GetDevice(ctx, "dev-sql")
+	if err != nil || len(devRec.LastHandshakeTS) != protocol.TimestampLen {
+		t.Fatalf("LastHandshakeTS chưa lưu vào SQLite: rec=%+v err=%v", devRec, err)
+	}
+	if err := st1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st2, err := store.OpenSQLiteContext(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st2.Close() }()
+
+	addr2, stop2 := startInstance(st2)
+	defer func() { _ = stop2() }()
+
+	c2, err := net.DialUDP("udp4", nil, addr2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c2.Close() }()
+
+	if _, err := c2.Write(rawInit1); err != nil {
+		t.Fatal(err)
+	}
+	_ = c2.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := c2.Read(buf); err == nil {
+		t.Fatal("gói INIT phát lại sau restart vẫn nhận được RESP")
+	}
+
+	ini2 := crypto.NewInitiator(clientKP, serverKP.Public)
+	initPkt2, err := ini2.CreateInit(22, time.Now().Add(2*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c2.Write(protocol.Encode(initPkt2)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c2.SetReadDeadline(time.Now().Add(time.Second))
+	n2, err := c2.Read(buf)
+	if err != nil {
+		t.Fatalf("gói INIT mới sau restart phải thành công: %v", err)
+	}
+	msg2, err := protocol.Decode(buf[:n2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tc2, err := ini2.ConsumeResponse(msg2.(*protocol.HandshakeResponse))
+	if err != nil || tc2.VirtualIP != tc1.VirtualIP {
+		t.Fatalf("ConsumeResponse lần 2: ip=%s (trước %s) err=%v", tc2.VirtualIP, tc1.VirtualIP, err)
+	}
+	if err := stop2(); err != nil {
+		t.Fatalf("stop2: %v", err)
 	}
 }

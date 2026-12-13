@@ -70,6 +70,13 @@ func NewCryptoHandshaker(local crypto.KeyPair, lookup DeviceLookup, mgr *Manager
 	}, nil
 }
 
+// SetTimestampGuard thay bộ kiểm chống phát lại timestamp (ví dụ lưu xuống SQLite ở TR-07).
+func (h *CryptoHandshaker) SetTimestampGuard(g crypto.TimestampGuard) {
+	if g != nil {
+		h.guard = g
+	}
+}
+
 // ConsumeInit xác thực INIT, cấp IP và trả hàm dựng RESP. Mọi lỗi đều để
 // router bỏ gói im lặng.
 func (h *CryptoHandshaker) ConsumeInit(ctx context.Context, m *protocol.HandshakeInit, from netip.AddrPort) (HandshakeResult, error) {
