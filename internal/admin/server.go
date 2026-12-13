@@ -26,7 +26,7 @@ import (
 const maxRequestBodyBytes = 64 << 10 // 64 KB theo PLAN_TRI.md TR-06.
 
 // dummyPasswordHash dùng để chạy bcrypt khi username không tồn tại, tránh lộ tài khoản qua thời gian phản hồi (#69).
-const dummyPasswordHash = "$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW"
+var dummyPasswordHash, _ = store.HashPassword("dummy-timing-check")
 
 // Store định nghĩa các thao tác lưu trữ mà Admin API cần từ tầng store.
 type Store interface {
