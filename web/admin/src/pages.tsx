@@ -73,8 +73,11 @@ export function Devices() {
   const [owner, setOwner] = useState("");
   const [selected, setSelected] = useState<Device>();
   const [editingIp, setEditingIp] = useState<Device>();
-  const [secret, setSecret] = useState("");
-  const [qr, setQR] = useState(false);
+  const [secret, setSecret] = useState<{
+    deviceId: string;
+    yaml: string;
+    qr: boolean;
+  }>();
   const query = useData(
     useCallback(
       () =>
@@ -96,7 +99,7 @@ export function Devices() {
     const data = new FormData(form);
     void action.run(async () => {
       const staticIp = String(data.get("ip") ?? "").trim();
-      const result = await api<{ clientConfig?: string }>(
+      const result = await api<{ device: Device; clientConfig?: string }>(
         "/users/" + encodeURIComponent(owner) + "/devices",
         "POST",
         {
@@ -105,15 +108,20 @@ export function Devices() {
           ...(staticIp ? { staticIp } : {}),
         },
       );
-      setSecret(result.clientConfig ?? "");
-      setQR(false);
+      if (result.clientConfig) {
+        setSecret({
+          deviceId: result.device.id,
+          yaml: result.clientConfig,
+          qr: false,
+        });
+      }
       form.reset();
       query.refresh();
     });
   };
-  const download = () => {
+  const download = (yaml: string) => {
     const url = URL.createObjectURL(
-      new Blob([secret], { type: "application/yaml" }),
+      new Blob([yaml], { type: "application/yaml" }),
     );
     Object.assign(document.createElement("a"), {
       href: url,
@@ -133,8 +141,7 @@ export function Devices() {
               setOwner(e.target.value);
               setSelected(undefined);
               setEditingIp(undefined);
-              setSecret("");
-              setQR(false);
+              setSecret(undefined);
             }}
           >
             <option value="">Chọn người dùng</option>
@@ -172,26 +179,26 @@ export function Devices() {
               <h2>Đã tạo thiết bị</h2>
               <p>Tải cấu hình ngay. Khóa riêng chỉ được trả một lần.</p>
               <div className="actions">
-                <button onClick={download}>
+                <button onClick={() => download(secret.yaml)}>
                   <Download size={17} /> Tải veilnet.yaml
-                </button>
-                <button className="secondary" onClick={() => setQR((v) => !v)}>
-                  {qr ? "Ẩn mã QR" : "Hiện mã QR"}
                 </button>
                 <button
                   className="secondary"
-                  onClick={() => {
-                    setSecret("");
-                    setQR(false);
-                  }}
+                  onClick={() => setSecret({ ...secret, qr: !secret.qr })}
+                >
+                  {secret.qr ? "Ẩn mã QR" : "Hiện mã QR"}
+                </button>
+                <button
+                  className="secondary"
+                  onClick={() => setSecret(undefined)}
                 >
                   Đóng
                 </button>
               </div>
-              {qr && (
+              {secret.qr && (
                 <div className="qr">
                   <QRCodeSVG
-                    value={secret}
+                    value={secret.yaml}
                     size={224}
                     marginSize={3}
                     title="Mã QR cấu hình VPN"
@@ -299,6 +306,12 @@ export function Devices() {
                         "PATCH",
                         { enabled: !selected.enabled },
                       );
+                      if (
+                        selected.enabled &&
+                        selected.id === secret?.deviceId
+                      ) {
+                        setSecret(undefined);
+                      }
                       setSelected(undefined);
                       query.refresh();
                     })
@@ -337,7 +350,7 @@ export function Sessions() {
           Làm mới
         </button>
       </div>
-      <Load {...query}>
+      <Load pending={pending && !query.data} error={query.error}>
         <Table
           columns={[
             "Thiết bị",
