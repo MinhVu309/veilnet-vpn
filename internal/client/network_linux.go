@@ -11,8 +11,6 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-
-	"github.com/MinhVu309/veilnet-vpn/internal/protocol"
 )
 
 type systemRoute struct {
@@ -32,63 +30,19 @@ func systemCommand(ctx context.Context, name string, args ...string) ([]byte, er
 	return out, nil
 }
 
-type routeSpec struct {
-	prefix netip.Prefix
-	via    systemRoute
-}
-
-type networkPlan struct {
-	routes []routeSpec
-	dns    netip.Addr
-}
-
-func planNetwork(ctx context.Context, run commandRunner, mode string, split []netip.Prefix, cfg protocol.TunnelConfig, endpoint netip.Addr) (networkPlan, error) {
-	var plan networkPlan
-	switch mode {
-	case "":
-		if cfg.FullTunnel {
-			mode = "full"
-		} else {
-			mode = "split"
-		}
-	case "full", "split":
-	default:
-		return plan, errors.New("routing.mode phải là full hoặc split")
+func endpointRoute(ctx context.Context, run commandRunner, endpoint netip.Addr) (systemRoute, error) {
+	out, err := run(ctx, "ip", "-4", "-j", "route", "get", endpoint.String())
+	if err != nil {
+		return systemRoute{}, err
 	}
-	if mode == "full" {
-		if !cfg.FullTunnel {
-			return plan, errors.New("server không cấp quyền full-tunnel")
-		}
-		split = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1")}
-		plan.dns = cfg.DNS
+	var current []systemRoute
+	if err := json.Unmarshal(out, &current); err != nil {
+		return systemRoute{}, fmt.Errorf("đọc route tới server: %w", err)
 	}
-	// Ghi nhận đường tới UDP trước khi TUN tạo tuyến mạng ảo.
-	connected := netip.PrefixFrom(cfg.VirtualIP, int(cfg.PrefixLen)).Masked()
-	pin := connected.Contains(endpoint)
-	for _, prefix := range split {
-		if !prefix.Addr().Is4() {
-			return plan, errors.New("routing.splitRoutes hiện chỉ hỗ trợ prefix IPv4")
-		}
-		pin = pin || prefix.Contains(endpoint)
+	if len(current) != 1 || current[0].Device == "" {
+		return systemRoute{}, errors.New("không tìm được đường cũ tới server")
 	}
-	if pin {
-		out, err := run(ctx, "ip", "-4", "-j", "route", "get", endpoint.String())
-		if err != nil {
-			return plan, err
-		}
-		var current []systemRoute
-		if err := json.Unmarshal(out, &current); err != nil {
-			return plan, fmt.Errorf("đọc route tới server: %w", err)
-		}
-		if len(current) != 1 || current[0].Device == "" {
-			return plan, errors.New("không tìm được đường cũ tới server")
-		}
-		plan.routes = append(plan.routes, routeSpec{netip.PrefixFrom(endpoint, 32), current[0]})
-	}
-	for _, prefix := range split {
-		plan.routes = append(plan.routes, routeSpec{prefix.Masked(), systemRoute{}})
-	}
-	return plan, nil
+	return current[0], nil
 }
 
 func (p networkPlan) apply(ctx context.Context, run commandRunner, device string) (func() error, error) {

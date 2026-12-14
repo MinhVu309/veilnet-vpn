@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -32,6 +33,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		}
 		if flags.NArg() != 0 {
 			return errors.New("lệnh up không nhận đối số vị trí")
+		}
+		if runtime.GOOS == "windows" {
+			return client.Manage(ctx, *path, func(err error) {
+				if err == nil {
+					_, _ = fmt.Fprintln(stdout, "Đã kết nối VeilNet. Nhấn Ctrl+C để ngắt.")
+				}
+			})
 		}
 		if *foreground {
 			return client.Manage(ctx, *path, nil)
