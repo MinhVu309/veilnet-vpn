@@ -41,6 +41,9 @@ func TestLoadServerExample(t *testing.T) {
 	if len(cfg.Admin.Listen) != 2 || cfg.Admin.Listen[0] != want[0] || cfg.Admin.Listen[1] != want[1] {
 		t.Errorf("Admin.Listen = %v", cfg.Admin.Listen)
 	}
+	if cfg.Admin.Endpoint != "203.0.113.10:51900" {
+		t.Errorf("Admin.Endpoint = %q", cfg.Admin.Endpoint)
+	}
 	if cfg.KeepaliveSeconds != DefaultKeepalive {
 		t.Errorf("KeepaliveSeconds = %d", cfg.KeepaliveSeconds)
 	}
@@ -146,6 +149,8 @@ func TestInvalid(t *testing.T) {
 		{"initLimit global âm", base + "initLimit: {globalRate: -1, globalBurst: -1}\n", nil, "globalRate"},
 		{"admin public", base + "admin: {listen: [0.0.0.0:8080]}\n", nil, "D09"},
 		{"admin sai", base + "admin: {listen: [x]}\n", nil, "admin.listen"},
+		{"admin endpoint thiếu cổng", base + "admin: {endpoint: vpn.example.com}\n", nil, "admin.endpoint"},
+		{"admin endpoint cổng sai", base + "admin: {endpoint: \"vpn.example.com:0\"}\n", nil, "admin.endpoint"},
 		{"jwt ngắn", base, map[string]string{EnvJWTSecret: "short"}, EnvJWTSecret},
 		{"yaml hỏng", "listen: [\n", nil, "YAML"},
 	}
