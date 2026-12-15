@@ -6,6 +6,8 @@ set -euo pipefail
 #   VEILNET_BIN_DIR        Thư mục chứa veilnet-server và veilnet (mặc định: thư mục chứa script hoặc ./bin)
 #   VEILNET_ADMIN_USER     Tên tài khoản admin khởi tạo lần đầu (mặc định: admin)
 #   VEILNET_ADMIN_PASSWORD Mật khẩu admin (nếu bỏ trống sẽ tự sinh ngẫu nhiên và in ra một lần)
+#   VEILNET_ENDPOINT       Địa chỉ public host:port cấp cho client (mặc định: tự dò IP máy chủ + :51900)
+#   VEILNET_WEB_DIR        Thư mục chứa web admin đã build (nếu không có sẽ đặt webDir: "" dùng bản nhúng)
 #   VEILNET_ENABLE_NAT     Đặt =1 để bật tự động NAT trong /etc/veilnet/server.yaml (mặc định: 1)
 #   VEILNET_SKIP_START     Đặt =1 để chỉ cài tệp, không chạy systemctl enable --now (dùng khi test)
 
@@ -78,6 +80,41 @@ else
   log "Giữ nguyên ${ETC_DIR}/server.key hiện có"
 fi
 
+WEB_DST="/usr/local/share/veilnet/web-admin"
+WEB_SRC=""
+for cand in "${VEILNET_WEB_DIR:-}" "${SCRIPT_DIR}/web-admin" "${REPO_ROOT}/web-admin" "${REPO_ROOT}/web/admin/dist"; do
+  if [[ -n "$cand" && -f "$cand/index.html" ]]; then
+    WEB_SRC="$cand"
+    break
+  fi
+done
+
+if [[ -n "${WEB_SRC}" ]]; then
+  rm -rf "${WEB_DST}"
+  install -d -m 0755 "${WEB_DST}"
+  cp -R "${WEB_SRC}/." "${WEB_DST}/"
+  log "Đã cài đặt web admin vào ${WEB_DST}"
+fi
+
+resolve_endpoint() {
+  local ep="${VEILNET_ENDPOINT:-}"
+  if [[ -z "$ep" ]]; then
+    local ip=""
+    if command -v ip >/dev/null 2>&1; then
+      ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
+    fi
+    if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
+      ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    fi
+    ep="${ip:-127.0.0.1}:51900"
+  elif [[ "$ep" != *:* ]]; then
+    ep="${ep}:51900"
+  fi
+  printf '%s\n' "$ep"
+}
+
+ENDPOINT_VAL="$(resolve_endpoint)"
+
 if [[ ! -f "${ETC_DIR}/server.yaml" ]]; then
   EXAMPLE_CFG=""
   for cand in "${SCRIPT_DIR}/server.example.yaml" "${REPO_ROOT}/server.example.yaml"; do
@@ -91,8 +128,19 @@ if [[ ! -f "${ETC_DIR}/server.yaml" ]]; then
   if [[ "${VEILNET_ENABLE_NAT:-1}" == "1" ]]; then
     sed -i 's/enabled: false/enabled: true/' "${ETC_DIR}/server.yaml"
   fi
-  log "Đã tạo cấu hình mặc định tại ${ETC_DIR}/server.yaml"
+  sed -i "s|203\.0\.113\.10:51900|${ENDPOINT_VAL}|g" "${ETC_DIR}/server.yaml"
+  if [[ -z "${WEB_SRC}" ]]; then
+    sed -i 's|webDir: /usr/local/share/veilnet/web-admin|webDir: ""|' "${ETC_DIR}/server.yaml"
+  fi
+  log "Đã tạo cấu hình mặc định tại ${ETC_DIR}/server.yaml (endpoint: ${ENDPOINT_VAL})"
 else
+  if [[ -n "${VEILNET_ENDPOINT:-}" ]]; then
+    sed -i -E "s|^([[:space:]]*endpoint:[[:space:]]*).*$|\1${ENDPOINT_VAL}|" "${ETC_DIR}/server.yaml"
+    log "Đã cập nhật admin.endpoint=${ENDPOINT_VAL} trong ${ETC_DIR}/server.yaml"
+  fi
+  if [[ -z "${WEB_SRC}" && ! -f "${WEB_DST}/index.html" ]]; then
+    sed -i 's|webDir: /usr/local/share/veilnet/web-admin|webDir: ""|' "${ETC_DIR}/server.yaml"
+  fi
   log "Giữ nguyên ${ETC_DIR}/server.yaml hiện có"
 fi
 
