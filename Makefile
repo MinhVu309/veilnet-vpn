@@ -2,16 +2,25 @@
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo 0.0.0-dev)
 LDFLAGS := -X github.com/MinhVu309/veilnet-vpn/internal/config.Version=$(VERSION)
 
-.PHONY: build gui test lint fmt cover vuln ci run-server e2e release-local clean
+.PHONY: web build gui test lint fmt cover vuln ci run-server e2e release-local clean
+
+.PHONY: web build test lint fmt cover vuln ci run-server e2e release-local clean
+
+# Build giao diện Web Admin và chép vào internal/admin/webui để go:embed đóng gói.
+
+web:
+	cd web/admin && npm ci && npm run build
+	rm -rf internal/admin/webui && cp -r web/admin/dist internal/admin/webui
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/ ./cmd/veilnet-server ./cmd/veilnet
 
 # GUI Wails (VH-10): cần libwebkit2gtk-4.1-dev và Node, xem cmd/veilnet-gui/README.md
+
+
 gui:
 	cd cmd/veilnet-gui/frontend && npm ci && npm run build
 	cd cmd/veilnet-gui && go build -tags desktop,production,webkit2_41 -ldflags "-s -w $(LDFLAGS)" -o ../../bin/veilnet-gui .
-
 test:
 	go test -race -cover ./...
 

@@ -22,3 +22,6 @@ tiendotask.md
 !cmd/veilnet-gui/frontend/dist/
 cmd/veilnet-gui/frontend/dist/*
 !cmd/veilnet-gui/frontend/dist/.gitkeep
+# Build output của Web Admin (chỉ giữ placeholder index.html)
+internal/admin/webui/*
+!internal/admin/webui/index.html
