@@ -126,7 +126,7 @@ if [[ ! -f "${ETC_DIR}/server.yaml" ]]; then
   [[ -n "${EXAMPLE_CFG}" ]] || die "Không tìm thấy server.example.yaml"
   install -m 0640 "${EXAMPLE_CFG}" "${ETC_DIR}/server.yaml"
   if [[ "${VEILNET_ENABLE_NAT:-1}" == "1" ]]; then
-    sed -i 's/enabled: false/enabled: true/' "${ETC_DIR}/server.yaml"
+    sed -i -E '/^nat:/,/^[^[:space:]#]/ s|^([[:space:]]*enabled:[[:space:]]*)false|\1true|' "${ETC_DIR}/server.yaml"
   fi
   sed -i "s|203\.0\.113\.10:51900|${ENDPOINT_VAL}|g" "${ETC_DIR}/server.yaml"
   if [[ -z "${WEB_SRC}" ]]; then
@@ -135,7 +135,7 @@ if [[ ! -f "${ETC_DIR}/server.yaml" ]]; then
   log "Đã tạo cấu hình mặc định tại ${ETC_DIR}/server.yaml (endpoint: ${ENDPOINT_VAL})"
 else
   if [[ -n "${VEILNET_ENDPOINT:-}" ]]; then
-    sed -i -E "s|^([[:space:]]*endpoint:[[:space:]]*).*$|\1${ENDPOINT_VAL}|" "${ETC_DIR}/server.yaml"
+    sed -i -E "/^admin:/,/^[^[:space:]#]/ s|^([[:space:]]+endpoint:[[:space:]]*).*$|\1${ENDPOINT_VAL}|" "${ETC_DIR}/server.yaml"
     log "Đã cập nhật admin.endpoint=${ENDPOINT_VAL} trong ${ETC_DIR}/server.yaml"
   fi
   if [[ -z "${WEB_SRC}" && ! -f "${WEB_DST}/index.html" ]]; then
