@@ -17,3 +17,8 @@ web/admin/dist/
 .idea/
 .vscode/
 tiendotask.md
+
+# GUI Wails: chỉ giữ placeholder cho go:embed
+!cmd/veilnet-gui/frontend/dist/
+cmd/veilnet-gui/frontend/dist/*
+!cmd/veilnet-gui/frontend/dist/.gitkeep
