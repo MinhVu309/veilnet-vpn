@@ -173,7 +173,7 @@ Tiến trình nền mở Unix socket tại `/run/veilnet-client/client.sock` và
 
 Lệnh `down` chỉ trả lời sau khi client đã gửi DISCONNECT và khôi phục mạng xong. Bước gửi DISCONNECT có giới hạn thời gian ghi 250 ms, nên client không bị treo khi server đã tắt. Nếu khôi phục gặp lỗi, lỗi được trả về cho người dùng và lưu lại để `status` hiển thị.
 
-[Chèn ảnh: terminal chạy `veilnet up`, `veilnet status`, `veilnet down` trên Linux]
+![Client Linux kết nối, ping server và ngắt kết nối, chạy trong container ngày 24/12](VH-12/client-linux.png)
 
 ## 7. Giao diện quản trị web
 
@@ -234,9 +234,9 @@ Server không lưu khóa riêng của client (D11), nên dù cơ sở dữ liệ
 
 ## 8. Ứng dụng giao diện đồ họa
 
-Phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ, nên chỉ được tóm tắt. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình và chưa được thử trên máy thật.
+Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ. Từ ngày 24/12 Vĩnh nhận lại và bổ sung ở PR #89: đọc tốc độ trên Windows, ngắt kết nối an toàn khi đóng cửa sổ và giao diện đồng bộ với web admin. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình, nên khi đóng cửa sổ, nó chờ client trả lại route và DNS rồi mới thoát. Tốc độ lấy từ bộ đếm của adapter qua `GetIfEntry2Ex`. Bản Windows đã được mở thử, chọn tệp và báo đúng lỗi thiếu quyền, nhưng chưa kết nối VPN thật.
 
-[Chèn ảnh: cửa sổ GUI khi đã kết nối, xin Vũ ảnh chụp trên máy ảo]
+[Chèn ảnh: cửa sổ GUI mới khi đã kết nối thật]
 
 ## 9. Kết quả kiểm thử
 
@@ -256,6 +256,7 @@ Phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa 
 | Trang Phiên và mã QR | Giữ được bảng khi làm mới; mã QR giải ra trùng từng byte với tệp YAML | Chrome cục bộ, API mô phỏng | PR #84 |
 | Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng | PR #89 |
 | Web admin mới với admin API thật | Đăng nhập, người dùng, thiết bị, phiên, bản đồ, thống kê, nhật ký, khóa và ngắt phiên đều đạt; client bị ngắt phiên dừng hẳn, client bị khóa không nối lại được | Một máy Windows 11, ngày 24/12, server và lõi client thật, hai đầu TUN giả lập trong bộ nhớ | PR #86, phần bình luận |
+| Client Linux với server đóng gói bằng Docker | Ping 4/4; full-tunnel, DNS và Internet qua NAT hoạt động; mạng ngoài chỉ thấy UDP 51900 và ARP; `down` trả route, rule và `resolv.conf` giống từng byte; sau khi bị ngắt phiên 150 giây client không tự nối lại | Bốn container trên một máy, ngày 24/12, commit `2b79aa0`; NAT cần nới quyền container (Issue #91) | PR #86, Issue #90 và #91 |
 
 Độ phủ kiểm thử của `internal/client` là 72% theo nhận xét duyệt của Vũ ở PR #57, cao hơn mức 60% mà nhóm quy định. CI của PR #83 và #84 đạt ở tất cả các bước.
 
@@ -276,7 +277,7 @@ Bốn nội dung chưa có bằng chứng: client Windows trên lab của nhóm,
 
 **Web admin**
 
-- Đổi IP tĩnh khi thiết bị đang online chưa có tác dụng ngay: rekey bị từ chối và tunnel đứt vài giây ở mốc 180 giây rồi mới nhận IP mới (Issue #90).
+- Đổi IP tĩnh khi thiết bị đang online chưa có tác dụng ngay: rekey bị từ chối và tunnel đứt khoảng 8 giây ở mốc 180 giây rồi mới nhận IP mới (Issue #90).
 - Trang Người dùng có phân trang (50 người mỗi trang) nhưng chưa có tìm kiếm. Xóa người dùng, xóa thiết bị và xem lịch sử phiên đã có API nhưng chưa có trên giao diện.
 - Biểu đồ dùng số byte cộng dồn theo phiên, nên thể hiện lưu lượng tích lũy, không phải tốc độ tức thời. Tốc độ ở bản đồ đường hầm là trung bình giữa hai lần tải.
 - Mã QR chứa toàn bộ cấu hình, gồm cả khóa riêng, nên phải được bảo vệ như mật khẩu. Nhóm chưa có ứng dụng di động để quét mã này.
