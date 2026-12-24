@@ -57,6 +57,9 @@ func (linuxEngine) Down(ctx context.Context) error {
 	return err
 }
 
+// Close không ngắt tunnel: client chạy nền độc lập với GUI.
+func (linuxEngine) Close(context.Context) error { return nil }
+
 func (linuxEngine) Status(ctx context.Context) (string, error) {
 	return client.Control(ctx, "status")
 }

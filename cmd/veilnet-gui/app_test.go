@@ -98,6 +98,7 @@ type fakeEngine struct {
 	upErr   error
 	release chan struct{}
 	downs   int
+	closes  int
 }
 
 func (f *fakeEngine) Up(ctx context.Context, _ string) error {
@@ -119,6 +120,13 @@ func (f *fakeEngine) Down(context.Context) error {
 	defer f.mu.Unlock()
 	f.downs++
 	f.status = "Đã ngắt kết nối"
+	return nil
+}
+
+func (f *fakeEngine) Close(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closes++
 	return nil
 }
 
@@ -210,6 +218,20 @@ func TestCancelWhileConnecting(t *testing.T) {
 	}
 	if st := a.Status(); st.State != StateDisconnected {
 		t.Fatalf("hủy khi đang bắt tay: %+v", st)
+	}
+}
+
+func TestShutdownClosesEngine(t *testing.T) {
+	f := &fakeEngine{status: "Đã ngắt kết nối", release: make(chan struct{})}
+	a, _ := newTestApp(t, f)
+	close(f.release)
+	if err := a.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, a, StateConnected)
+	a.shutdown(t.Context())
+	if f.closes != 1 || f.downs != 0 {
+		t.Fatalf("đóng cửa sổ: Close %d lần, Down %d lần", f.closes, f.downs)
 	}
 }
 
