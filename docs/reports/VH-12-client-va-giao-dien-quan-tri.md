@@ -1,6 +1,6 @@
 # Chương: Ứng dụng client và giao diện quản trị
 
-> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `d91241e` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới trên nhánh `claude/project-thread-n204u3`, chưa merge. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
+> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `df1b133` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới trên nhánh `claude/project-thread-n204u3`, chưa merge. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
 
 ## 1. Phạm vi và yêu cầu
 
@@ -35,7 +35,7 @@ Trên Linux, `internal/tun/device_linux.go` tự mở `/dev/net/tun` với ba c�
 
 ### 2.2 Cấu hình
 
-Tệp `veilnet.yaml` chứa tên card, khóa riêng của thiết bị, địa chỉ và khóa công khai của server, cùng chế độ định tuyến. IP ảo, MTU, DNS và chu kỳ keepalive không lấy từ tệp này mà lấy từ `TunnelConfig` trong gói phản hồi bắt tay. Nhờ vậy, khi server thay đổi các giá trị này thì không phải phát lại tệp cho từng máy.
+Tệp `veilnet.yaml` chứa tên card, khóa riêng của thiết bị, địa chỉ và khóa công khai của server, cùng chế độ định tuyến. IP ảo, MTU, DNS và chu kỳ keepalive không lấy từ tệp này mà lấy từ `TunnelConfig` trong gói phản hồi bắt tay. Nhờ vậy, khi server thay đổi các giá trị này thì không phải phát lại tệp cho từng máy. Tệp do server sinh vẫn ghi `mtu`, và `address` nếu thiết bị dùng IP tĩnh, nhưng client bỏ qua hai trường này.
 
 `internal/client/config.go` có ba biện pháp bảo vệ:
 
@@ -101,7 +101,7 @@ Khi dừng, `runPumps` khôi phục mạng trước, sau đó đóng socket và 
 
 **Keepalive.** Nếu trong khoảng thời gian server quy định (thường là 15 giây) client không gửi gì, nó gửi một gói DATA rỗng. Gói này giữ ánh xạ NAT ở router và cho server biết client còn hoạt động, vì server hủy phiên sau 60 giây không nhận gói hợp lệ.
 
-**Rekey.** Client đổi khóa khi khóa đủ 120 giây tuổi hoặc đã gửi 2^20 gói, và không dùng khóa quá 180 giây (`internal/crypto/limits.go`). Đổi khóa thường xuyên giới hạn lượng dữ liệu bị ảnh hưởng nếu một khóa phiên bị lộ. Ba điểm giúp dữ liệu không bị gián đoạn:
+**Rekey.** Client đổi khóa khi khóa đủ 120 giây tuổi hoặc đã gửi 2^20 gói, và không dùng khóa quá 180 giây (`internal/crypto/limits.go`). Đổi khóa thường xuyên giới hạn lượng dữ liệu bị ảnh hưởng nếu một khóa phiên bị lộ. Ba điểm nhằm tránh gián đoạn dữ liệu:
 
 - Khóa hiện tại vẫn được dùng trong lúc chờ phản hồi.
 - Gói xác nhận và việc chuyển khóa nằm trong cùng một vùng khóa mutex, nên gói đầu tiên dùng khóa mới luôn là gói xác nhận.
@@ -254,13 +254,14 @@ Phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa 
 | Client Windows, split-tunnel | Ping 3/3, trung bình 5 ms, adapter được gỡ khi ngắt | Một máy Windows 11, server Docker cục bộ | PR #83 |
 | Client Windows, full-tunnel IPv4 | Ping 10.8.0.1 nhận 3/3, trung bình 2 ms; phân giải DNS qua 10.8.0.1; HTTPS trả mã 200 từ địa chỉ nguồn 10.8.0.10; sau khi ngắt, adapter và route được gỡ sạch | Một máy Windows 11, server Docker cục bộ, commit `ebc8167`, ngày 15/12 | Nhật ký nghiệm thu VH-09 (`01-Windows.log`, `02-Server.log`) |
 | Trang Phiên và mã QR | Giữ được bảng khi làm mới; mã QR giải ra trùng từng byte với tệp YAML | Chrome cục bộ, API mô phỏng | PR #84 |
-| Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng, chưa thử với admin API thật | Nhánh `claude/project-thread-n204u3` |
+| Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng | PR #89 |
+| Web admin mới với admin API thật | Đăng nhập, người dùng, thiết bị, phiên, bản đồ, thống kê, nhật ký, khóa và ngắt phiên đều đạt; client bị ngắt phiên dừng hẳn, client bị khóa không nối lại được | Một máy Windows 11, ngày 24/12, server và lõi client thật, hai đầu TUN giả lập trong bộ nhớ | PR #86, phần bình luận |
 
 Độ phủ kiểm thử của `internal/client` là 72% theo nhận xét duyệt của Vũ ở PR #57, cao hơn mức 60% mà nhóm quy định. CI của PR #83 và #84 đạt ở tất cả các bước.
 
-Ở mốc M3, Cường đã chạy đợt đầu ngày 16/12: 11 trên 18 kịch bản web và 5 trên 12 kịch bản client (bằng CLI) đạt, số còn lại chưa chạy hoặc chưa chạy đủ. Kết quả này nằm trong PR #86, đang mở tại thời điểm viết, nên chỉ mang tính tạm thời. Riêng kịch bản M3A-09 ghi rằng client tự nối lại sau khi bị ngắt phiên, trái với mã nguồn và kết quả ở PR #77, nên cần chạy lại. [Cập nhật khi PR #86 được merge]
+Ở mốc M3, Cường đã chạy đợt đầu ngày 16/12: 11 trên 18 kịch bản web và 5 trên 12 kịch bản client (bằng CLI) đạt, số còn lại chưa chạy hoặc chưa chạy đủ. Kết quả này nằm trong PR #86, đang mở tại thời điểm viết, nên chỉ mang tính tạm thời. Riêng kịch bản M3A-09 ghi rằng client tự nối lại sau khi bị ngắt phiên, trái với mã nguồn và kết quả ở PR #77, nên cần chạy lại. Khi thử lại ngày 24/12, client nhận DISCONNECT thì dừng hẳn; phiên chỉ sống lại ở lần rekey kế tiếp nếu gói DISCONNECT bị mất. [Cập nhật khi PR #86 được merge]
 
-Ba nội dung chưa có bằng chứng: client Windows trên lab của nhóm, đổi mạng trên thiết bị vật lý và chạy lại kịch bản M1-09 (server khởi động lại) sau khi sửa Issue #60.
+Bốn nội dung chưa có bằng chứng: client Windows trên lab của nhóm, GUI kết nối thật trên Windows, đổi mạng trên thiết bị vật lý và chạy lại kịch bản M1-09 (server khởi động lại) sau khi sửa Issue #60.
 
 ## 10. Hạn chế và hướng phát triển
 
@@ -269,11 +270,13 @@ Ba nội dung chưa có bằng chứng: client Windows trên lab của nhóm, đ
 - **Chỉ hỗ trợ IPv4.** Lưu lượng IPv6 vẫn đi ngoài VPN. Hướng xử lý là cấp IPv6 trong tunnel hoặc chặn IPv6 khi bật full-tunnel.
 - **Không có kill switch.** Trong lúc nối lại, route được hoàn tác nên lưu lượng tạm thời đi theo đường thường. Nhóm bỏ tính năng này để giảm khối lượng.
 - **Phát hiện server mất kết nối còn chậm.** Client không theo dõi việc thiếu gói phản hồi. Nếu địa chỉ mạng không đổi, sự cố chỉ được nhận ra khi rekey ở mốc 120 giây hoặc khi khóa hết hạn ở mốc 180 giây. Có thể bắt tay lại sớm hơn khi gửi mà không nhận được gì.
+- **DISCONNECT chỉ được gửi một lần.** Nếu gói này bị mất, client không biết mình bị ngắt và phiên sống lại ở lần rekey kế tiếp. Muốn chặn chắc chắn, quản trị viên cần khóa thiết bị.
 - **Lệnh `status` chưa phản ánh việc nối lại.** Trạng thái vẫn là "Đã kết nối" trong lúc client đang phục hồi.
 - **Windows chưa chạy nền** và chưa nghiệm thu với server lab của nhóm. Hướng phát triển là chạy dưới dạng Windows Service và điều khiển qua named pipe.
 
 **Web admin**
 
+- Đổi IP tĩnh khi thiết bị đang online chưa có tác dụng ngay: rekey bị từ chối và tunnel đứt vài giây ở mốc 180 giây rồi mới nhận IP mới (Issue #90).
 - Trang Người dùng có phân trang (50 người mỗi trang) nhưng chưa có tìm kiếm. Xóa người dùng, xóa thiết bị và xem lịch sử phiên đã có API nhưng chưa có trên giao diện.
 - Biểu đồ dùng số byte cộng dồn theo phiên, nên thể hiện lưu lượng tích lũy, không phải tốc độ tức thời. Tốc độ ở bản đồ đường hầm là trung bình giữa hai lần tải.
 - Mã QR chứa toàn bộ cấu hình, gồm cả khóa riêng, nên phải được bảo vệ như mật khẩu. Nhóm chưa có ứng dụng di động để quét mã này.

@@ -1,6 +1,6 @@
 # Nội dung slide: Ứng dụng client và giao diện quản trị
 
-> Bản nháp VH-12, phần trình bày của Vĩnh, gồm 7 slide. Cường ghép vào khung slide chung. Số liệu lấy từ các PR và báo cáo ghi ở từng slide, đối chiếu với `main` tại commit `d91241e`.
+> Bản nháp VH-12, phần trình bày của Vĩnh, gồm 7 slide. Cường ghép vào khung slide chung. Số liệu lấy từ các PR và báo cáo ghi ở từng slide, đối chiếu với `main` tại commit `df1b133`.
 
 ## Slide 1. Client biến một card mạng ảo thành đường hầm mã hóa
 
@@ -36,7 +36,7 @@
 
 **Hình:** sơ đồ vòng đời kết nối ở mục 2.3.
 
-**Lời thuyết trình:** Client đổi khóa mỗi 120 giây và vẫn dùng khóa cũ trong lúc chờ, nên dữ liệu không bị gián đoạn. Khi máy đổi mạng, client phát hiện địa chỉ cũ không còn rồi bắt tay lại. Trong kiểm thử tự động do Vũ chạy trên lab, tunnel hoạt động lại sau 2,43 giây, yêu cầu là dưới 20 giây. Đây là đổi mạng giả lập trên máy ảo, nhóm chưa thử với Wi-Fi và 4G trên thiết bị thật.
+**Lời thuyết trình:** Client đổi khóa mỗi 120 giây và vẫn dùng khóa cũ trong lúc chờ để tránh gián đoạn dữ liệu. Khi máy đổi mạng, client phát hiện địa chỉ cũ không còn rồi bắt tay lại. Trong kiểm thử tự động do Vũ chạy trên lab, tunnel hoạt động lại sau 2,43 giây, yêu cầu là dưới 20 giây. Đây là đổi mạng giả lập trên máy ảo, nhóm chưa thử với Wi-Fi và 4G trên thiết bị thật.
 
 **Nguồn số liệu:** PR #72.
 
@@ -54,7 +54,7 @@
 
 **Nguồn số liệu:** PR #83, nhật ký nghiệm thu VH-09 ngày 15/12.
 
-## Slide 5. Web admin quản lý trọn vòng đời của thiết bị
+## Slide 5. Web admin quản lý từ cấp cấu hình đến khóa thiết bị
 
 **Nội dung**
 - Tạo người dùng, tạo thiết bị, tải cấu hình
@@ -78,7 +78,7 @@
 
 **Hình:** sơ đồ tuần tự ở mục 7.4.
 
-**Lời thuyết trình:** Nhóm không dùng localStorage vì mọi đoạn mã chạy trên trang đều đọc được. Cookie HttpOnly do trình duyệt giữ, mã JavaScript không đọc được token. Với thiết bị mới, server sinh khóa, trả về đúng một lần và chỉ lưu khóa công khai. Nếu cơ sở dữ liệu bị lộ, khóa riêng của thiết bị vẫn an toàn.
+**Lời thuyết trình:** Nhóm không lưu token trong localStorage vì mọi đoạn mã chạy trên trang đều đọc được. Cookie HttpOnly do trình duyệt giữ, mã JavaScript không đọc được token. Với thiết bị mới, server sinh khóa, trả về đúng một lần và chỉ lưu khóa công khai. Nếu cơ sở dữ liệu bị lộ, khóa riêng của thiết bị vẫn an toàn.
 
 ## Slide 7. Chức năng chính đã đạt trên lab, còn ba việc cần làm tiếp
 
