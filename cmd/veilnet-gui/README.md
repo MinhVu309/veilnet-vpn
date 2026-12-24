@@ -10,8 +10,8 @@ nút Bật/Tắt, trạng thái, IP ảo, tốc độ tải xuống/tải lên. 
 - **Windows:** chạy client ngay trong tiến trình GUI (cần quyền Administrator, `wintun.dll` cạnh
   file exe). Tốc độ lấy từ bộ đếm của adapter (`GetIfEntry2Ex`). Đóng cửa sổ là ngắt: GUI chờ
   client trả lại route và DNS rồi mới thoát. Đã thử trên Windows 11: mở cửa sổ, chọn file, báo lỗi
-  thiếu quyền. **Chưa thử kết nối VPN thật**, nên tốc độ và việc trả lại route mới được kiểm bằng
-  test và trên card mạng sẵn có.
+  thiếu quyền, kết nối split-tunnel tới server Docker cục bộ, xem tốc độ, tắt rồi bật lại; đóng ứng
+  dụng xong thì route IPv4 và DNS trở lại như cũ. **Chưa thử full-tunnel từ GUI trên Windows.**
 - Thư mục này là **module Go riêng** để CI và `make build` của repo không phải cài WebKit/Node.
 
 ## Build trên Ubuntu 24.04
