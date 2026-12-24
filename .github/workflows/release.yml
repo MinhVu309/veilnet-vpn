@@ -31,65 +31,31 @@ jobs:
         with:
           go-version: stable
 
-      # Build web admin; bản dist đi kèm gói server Linux (thư mục web-admin/)
-      # cho tới khi TR-08 nhúng vào binary.
-      - name: Kiểm tra web/admin
-        id: detect
-        shell: bash
-        run: |
-          if [ -f web/admin/package.json ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup Node
-        if: steps.detect.outputs.exists == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/admin/package-lock.json
+          cache-dependency-path: |
+            web/admin/package-lock.json
+            cmd/veilnet-gui/frontend/package-lock.json
 
+      # Gói Linux kèm web-admin/, gói Windows kèm veilnet-gui.exe.
       - name: Build web admin
-        if: steps.detect.outputs.exists == 'true'
+        if: matrix.goos == 'linux'
         working-directory: web/admin
-        run: |
-          npm ci
-          npm run build
+        run: npm ci && npm run build
+
+      - name: Build frontend GUI
+        if: matrix.goos == 'windows'
+        working-directory: cmd/veilnet-gui/frontend
+        run: npm ci && npm run build
 
       - name: Build và đóng gói
         shell: bash
         env:
-          CGO_ENABLED: "0"
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
           TAG: ${{ github.ref_name }}
-        run: |
-          name="veilnet-${TAG}-${GOOS}-${GOARCH}"
-          stage="stage/${name}"
-          ext=""
-          [ "$GOOS" = windows ] && ext=".exe"
-          ldflags="-s -w -X github.com/MinhVu309/veilnet-vpn/internal/config.Version=${TAG}"
-          mkdir -p "$stage" dist
-
-          go build -trimpath -ldflags "$ldflags" -o "${stage}/veilnet${ext}" ./cmd/veilnet
-          cp veilnet.example.yaml README.md "$stage/"
-
-          if [ "$GOOS" = linux ]; then
-            go build -trimpath -ldflags "$ldflags" -o "${stage}/veilnet-server" ./cmd/veilnet-server
-            cp server.example.yaml "$stage/"
-            if [ -d web/admin/dist ]; then
-              cp -R web/admin/dist "${stage}/web-admin"
-            elif [ -f web/admin/package.json ]; then
-              echo "::error::web/admin đã build nhưng không thấy web/admin/dist" >&2
-              exit 1
-            fi
-            tar -C stage -czf "dist/${name}.tar.gz" "$name"
-          else
-            (cd stage && zip -qr "../dist/${name}.zip" "$name")
-          fi
-          ls -l dist
+        run: scripts/package-release.sh "$TAG" "${{ matrix.goos }}" "${{ matrix.goarch }}"
 
       - uses: actions/upload-artifact@v7
         with:

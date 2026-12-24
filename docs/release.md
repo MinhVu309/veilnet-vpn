@@ -16,8 +16,9 @@ Người gắn tag và duyệt release: Vũ.
 - [ ] `main` mới nhất, CI (`go`) và Security xanh.
 - [ ] Cục bộ: `make ci` xanh; `cd web/admin && npm ci && npm run lint && npm run build`.
 - [ ] Trên lab (Linux, root): `sudo env "PATH=$PATH" make e2e` xanh, không skip.
-- [ ] `make release-local VERSION=v1.0.0` build được đủ 3 file trong `dist/` (xem mục 5).
-- [ ] Chạy thử binary Linux trong lab: `./veilnet-server-linux-amd64 --version`, `./veilnet-linux-amd64` (không tham số in version).
+- [ ] `make release-local VERSION=v1.0.0` đóng được đủ 3 gói trong `dist/` (xem mục 5).
+- [ ] Giải nén gói Linux trên VM: `./veilnet-server --version`, `./veilnet` (không tham số) in đúng version; `sudo ./deploy/install.sh` chạy xong thì service `active`, web admin mở được.
+- [ ] Giải nén gói Windows trên máy Windows thật: mở `veilnet-gui.exe` bằng quyền Administrator, kết nối được, `https://1.1.1.1/cdn-cgi/trace` ra IP server.
 - [ ] README: hướng dẫn cài/chạy khớp với binary; dòng "đồ án học tập, không thay thế VPN thương mại".
 - [ ] `docs/protocol.md` khớp code; tag `protocol-v1.0` đã có (nếu giao thức đổi thì tag `protocol-v1.1` trước).
 - [ ] CHANGELOG: repo chưa có; release dùng `--generate-notes` của GitHub (danh sách PR). Muốn có thì thêm `CHANGELOG.md` qua PR riêng.
@@ -53,6 +54,15 @@ tar -xzf veilnet-v1.0.0-linux-amd64.tar.gz
 
 Windows: giải nén zip, chạy `veilnet.exe` trong PowerShell, phải in `veilnet v1.0.0`.
 
+Nội dung gói:
+
+| Gói | Có gì |
+|---|---|
+| `linux-amd64`, `linux-arm64` | `veilnet-server`, `veilnet`, `web-admin/`, `deploy/` (cài bằng `sudo ./deploy/install.sh`), file cấu hình mẫu |
+| `windows-amd64` | `veilnet.exe`, `veilnet-gui.exe`, `wintun.dll` kèm giấy phép, file cấu hình mẫu |
+
+GUI Linux không có trong gói vì phải build với WebKit của đúng bản Ubuntu; cần thì chạy `make gui`.
+
 ## 5. Build thử cục bộ: `make release-local`
 
 ```bash
@@ -60,16 +70,16 @@ make release-local                  # VERSION = git describe --tags --always --d
 make release-local VERSION=v1.0.0   # ép version khi build thử
 ```
 
-Kết quả trong `dist/` (đã có trong `.gitignore`, không commit):
-`veilnet-server-linux-amd64`, `veilnet-linux-amd64`, `veilnet-windows-amd64.exe`, `SHA256SUMS`.
-Build `CGO_ENABLED=0 -trimpath -ldflags "-s -w -X .../internal/config.Version=$(VERSION)"`.
+Lệnh này và `release.yml` cùng gọi `scripts/package-release.sh` nên gói thử giống gói phát hành.
+Kết quả trong `dist/` (đã có trong `.gitignore`, không commit): hai gói `.tar.gz`, một gói `.zip`
+và `SHA256SUMS.txt`. Cần Node, `curl`, `zip`, `unzip`; Wintun tải từ wintun.net và được kiểm SHA-256
+(đặt `WINTUN_ZIP=<file>` để dùng bản tải sẵn).
 
 Lưu ý:
 - Với `-trimpath`, `go version -m` không hiện `-ldflags`; kiểm version bằng cách chạy binary
   hoặc `strings <file> | grep v1.0.0`.
-- Server bản Windows vẫn compile được nhưng `tun.Open` trả `ErrUnsupported` ngoài Linux, nên không phát hành.
-- Chưa có tag `v*` thì `git describe` lấy tag `protocol-v1.0` (vd `protocol-v1.0-17-g55718f5`).
-  Khi HEAD đứng đúng tag `v1.0.0` thì ra `v1.0.0`.
+- Server chỉ hỗ trợ Linux (D05) nên gói Windows không có `veilnet-server`.
+- Chưa có tag `v*` thì version là mã commit (vd `df1b133`). Khi HEAD đứng đúng tag `v1.0.0` thì ra `v1.0.0`.
 
 ## 6. Khi release lỗi
 
@@ -83,24 +93,8 @@ Lưu ý:
 3. Gắn tag mới `v1.0.1` (không gắn lại `v1.0.0` lên commit khác) và kiểm lại theo mục 4.
 4. Workflow lỗi giữa chừng (build ok, publish fail): xóa release nháp nếu có, sửa workflow qua PR, rồi gắn tag mới.
 
-## 7. Đề xuất cho `.github/workflows/release.yml`
+## 7. Ghi chú về `release.yml`
 
-Chưa sửa, để Vũ quyết:
-
-1. **Version của build CI lấy nhầm tag giao thức.** `ci.yml` (job build) và `Makefile` dùng
-   `git describe --tags`, nên đang ra `protocol-v1.0-N-g<hash>`. Đề xuất thêm
-   `--match 'v[0-9]*'`. `release.yml` dùng `github.ref_name` nên không bị.
-2. **`web/admin/dist` được build nhưng không đóng gói.** Bước "Build web admin" chạy `npm run build`
-   rồi bỏ kết quả: server không `go:embed` và gói tar không chép `web/admin/dist`. Chọn một:
-   (a) chép `web/admin/dist` vào gói Linux (vd `$stage/web/`) và ghi cách phục vụ trong
-   `docs/admin-guide.md`; (b) nhúng bằng `go:embed` (cần sửa `internal/admin`, việc của Trí);
-   (c) bỏ bước build web khỏi release để đỡ thời gian.
-3. **`SHA256SUMS.txt` chỉ có tên gói nén**, không có hash từng binary. Đủ dùng, nhưng nên ghi rõ
-   trong release notes là kiểm file `.tar.gz`/`.zip`.
-4. **Windows client chưa chạy thật** (TUN Windows chờ VH-09; `tun.Open` trả `ErrUnsupported`).
-   Nếu đến 30/12 VH-09 chưa xong: bỏ `windows/amd64` khỏi matrix, hoặc ghi rõ trong release notes
-   "Windows: chỉ `genkey`".
-5. **Gói thiếu `deploy/`** (`nat.sh`, sau này unit systemd). Đề xuất `cp -r deploy "$stage/"` cho gói Linux.
-6. Cân nhắc build `go-version: go.mod` thay vì `stable` để binary phát hành dùng đúng toolchain
-   đã test trong CI (job test chạy cả hai).
-7. `-trimpath`, `CGO_ENABLED=0`, `-s -w` đã có; trigger chỉ tag `v*` (không khớp `protocol-v1.0`); OK.
+- `SHA256SUMS.txt` là mã băm của gói nén, không phải của từng binary bên trong.
+- Build bằng Go `stable` thay vì bản trong `go.mod` để có bản vá bảo mật mới nhất; CI test cả hai bản.
+- Chỉ tag `v*` kích hoạt workflow, `protocol-v1.0` thì không.
