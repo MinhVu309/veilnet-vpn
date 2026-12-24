@@ -1,279 +1,112 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+/* Thanh bên đang mở rộng trên màn hình từ 768px. */
+@custom-variant wide {
+  @media (width >= 48rem) {
+    [data-sidebar="open"] & {
+      @slot;
+    }
+  }
+}
+
 :root {
-  font-family: Inter, "Segoe UI", sans-serif;
-  background: #edf4fb;
-  color: #0c1b4b;
-  font-size: 15px;
-  --brand: #62a7ea;
-  --ink: #0c1b4b;
-  --line: #d4e4f3;
+  --background: #f3f6f4;
+  --foreground: #10231f;
+  --card: #ffffff;
+  --primary: #0b6b5b;
+  --primary-foreground: #ffffff;
+  --secondary: #e4efeb;
+  --secondary-foreground: #10231f;
+  --muted: #eaf0ed;
+  --muted-foreground: #4f625c;
+  --accent: #e4efeb;
+  --accent-foreground: #0a5548;
+  --destructive: #b3261e;
+  --border: #d7e0db;
+  --input: #83968f;
+  --ring: #0b6b5b;
+  /* Chỉ dành cho lưu lượng đang chạy; không dùng làm màu chữ trên nền sáng. */
+  --traffic: #f5b82e;
+  --traffic-soft: #fff0c9;
+  /* Thanh bên, bản đồ đường hầm và màn đăng nhập dùng chung nền tối. */
+  --sidebar: #10231f;
+  --sidebar-foreground: #eef5f2;
+  --sidebar-muted: #a5bdb5;
+  --tunnel: #4e8576;
+  /* Gửi và Nhận khác độ sáng để vẫn phân biệt được khi mù màu. */
+  --chart-tx: #0a4f44;
+  --chart-rx: #2e9c86;
 }
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-}
-h1,
-h2,
-p {
-  margin-top: 0;
-}
-h1 {
-  font-size: 1.55rem;
-}
-h2 {
-  font-size: 1.12rem;
-}
-button,
-a,
-input,
-select {
-  font: inherit;
-}
-button {
-  background: #0c1b4b;
-  color: white;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  cursor: pointer;
-  padding: 9px 14px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-weight: 600;
-}
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-.secondary {
-  background: white;
-  color: var(--ink);
-  border-color: var(--line);
-}
-.danger {
-  background: #972541;
-}
-:focus-visible {
-  outline: 3px solid #075a9a;
-  outline-offset: 3px;
-}
-.workspace {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-}
-.sidebar {
-  background: var(--brand);
-  padding: 24px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 1.5rem;
-  font-weight: 750;
-  padding-inline: 10px;
-}
-.sidebar nav {
-  display: grid;
-  gap: 5px;
-}
-.sidebar a {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 10px;
-  color: var(--ink);
-  border-radius: 8px;
-  padding: 10px 12px;
-  text-decoration: none;
-  font-weight: 600;
-}
-.sidebar a:hover {
-  background: #ffffff66;
-}
-.sidebar a[aria-current="page"] {
-  background: var(--ink);
-  color: white;
-}
-.logout {
-  margin-top: auto;
-  align-self: flex-start;
-}
-.topbar {
-  background: var(--brand);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 28px;
-  border-left: 1px solid #0c1b4b20;
-}
-.topbar h1 {
-  margin: 0;
-}
-.topbar span {
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-.body {
-  padding: 24px 28px;
-  display: grid;
-  gap: 16px;
-  max-width: 1560px;
-}
-.body > p {
-  margin: 0;
-}
-.card,
-.table-wrap {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
-  padding: 18px;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.metrics .card {
-  display: grid;
-  gap: 8px;
-}
-.metrics strong {
-  font-size: 1.75rem;
-}
-.fields,
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 12px;
-}
-.fields > label {
-  flex: 1 1 180px;
-}
-.card label {
-  max-width: 480px;
-}
-label {
-  display: grid;
-  gap: 6px;
-  font-weight: 600;
-}
-input,
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px;
-  border: 1px solid #a8bed6;
-  border-radius: 8px;
-  background: white;
-  color: var(--ink);
-}
-.table-wrap {
-  overflow: auto;
-  padding: 0;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  white-space: nowrap;
-}
-th,
-td {
-  text-align: left;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line);
-}
-th {
-  background: #e3f0fd;
-}
-tr:last-child td {
-  border-bottom: 0;
-}
-.empty {
-  padding: 16px;
-  background: white;
-  border-radius: 8px;
-}
-.error {
-  color: #801a34;
-  padding: 12px;
-  border: 1px solid #ed9eb2;
-  background: #fff1f5;
-  border-radius: 8px;
-}
-.login {
-  min-height: 100vh;
-  background: var(--brand);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-.login form {
-  display: grid;
-  gap: 16px;
-  width: min(100%, 420px);
-  padding: 32px;
-}
-.login h1,
-.login p {
-  margin: 0;
-}
-.qr {
-  margin-top: 16px;
-}
-details {
-  margin-top: 12px;
-}
-@media (max-width: 850px) {
-  .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+@theme inline {
+  --font-sans:
+    Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-traffic: var(--traffic);
+  --color-traffic-soft: var(--traffic-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-tunnel: var(--tunnel);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-packet: packet var(--packet-time) linear infinite;
+  --animate-tunnel-open: tunnel-open 600ms var(--ease-out) backwards;
+  --animate-row-new: row-new 1.6s ease-out;
+
+  @keyframes packet {
+    to {
+      stroke-dashoffset: var(--packet-shift);
+    }
   }
-  .workspace {
-    grid-template-columns: 180px minmax(0, 1fr);
+  @keyframes tunnel-open {
+    from {
+      stroke-dashoffset: 1;
+    }
   }
-  .body,
-  .topbar {
-    padding-inline: 16px;
+  @keyframes row-new {
+    from {
+      background-color: var(--traffic-soft);
+    }
   }
 }
-@media (max-width: 640px) {
-  .workspace {
-    display: block;
+
+@layer base {
+  * {
+    @apply border-border;
   }
-  .sidebar {
-    padding: 12px;
-    gap: 10px;
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
   }
-  .sidebar nav {
-    display: flex;
-    overflow: auto;
+  button:not(:disabled) {
+    cursor: pointer;
   }
-  .sidebar a {
-    flex: 0 0 auto;
+  ::selection {
+    @apply bg-primary text-primary-foreground;
   }
-  .logout {
-    margin-top: 0;
+  /* Tab bị ẩn thì mọi chuyển động lặp dừng lại. */
+  [data-tab-hidden] * {
+    animation-play-state: paused !important;
   }
-  .body {
-    padding: 12px;
-  }
-  .metrics strong {
-    font-size: 1.3rem;
-  }
-  .topbar {
-    border: 0;
-  }
-  .brand {
-    font-size: 1.2rem;
+  ::view-transition-group(*) {
+    animation-duration: 240ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
