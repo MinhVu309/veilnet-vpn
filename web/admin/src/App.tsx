@@ -15,7 +15,7 @@ import {
 import { api } from "@/api";
 import { ErrorText, Notice } from "@/components/Feedback";
 import { Button } from "@/components/ui/button";
-import { LEAVE, useAction, withTransition } from "@/lib/hooks";
+import { Entering, LEAVE, useAction, withTransition } from "@/lib/hooks";
 import { Devices } from "@/pages/Devices";
 import { Login } from "@/pages/Login";
 import { Logs } from "@/pages/Logs";
@@ -248,7 +248,7 @@ export function App() {
       </main>
     );
   return (
-    <>
+    <Entering value={leaving}>
       {admin && (
         <Workspace
           admin={admin}
@@ -265,6 +265,6 @@ export function App() {
           onLeft={removeLogin}
         />
       )}
-    </>
+    </Entering>
   );
 }

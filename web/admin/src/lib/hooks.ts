@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -99,6 +100,9 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
   return size;
 }
+
+/** Đang chuyển cảnh từ màn đăng nhập: phần dựng nặng nên chờ để khỏi khựng. */
+export const Entering = createContext(false);
 
 export const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;

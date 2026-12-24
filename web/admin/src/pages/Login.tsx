@@ -90,22 +90,26 @@ function Tunnels({
   );
 }
 
-const LEAVE_MS = 650;
+const LEAVE_MS = 1000;
 
 /**
- * Thẻ trượt sang phải, nền rút về bên trái đúng bằng thanh bên rồi mờ đi, để lộ
- * trang quản trị đã dựng sẵn phía dưới. Kết thúc bằng hẹn giờ nên không kẹt khi
- * tab bị ẩn. Trả về hàm hủy.
+ * Thẻ trượt sang phải và nhòe dần cùng các đường hầm, nền rút về bên trái đúng
+ * bằng thanh bên rồi mờ đi, để lộ trang quản trị đã dựng sẵn phía dưới đang nét
+ * dần. Kết thúc bằng hẹn giờ nên không kẹt khi tab bị ẩn. Trả về hàm hủy.
  */
 function leave(card: HTMLElement, backdrop: HTMLElement, onLeft: () => void) {
   const still = reducedMotion();
   const duration = still ? 120 : LEAVE_MS;
   const options: KeyframeAnimationOptions = {
     duration,
-    easing: "cubic-bezier(0.3, 0.75, 0.3, 1)",
+    easing: "cubic-bezier(0.45, 0.05, 0.2, 1)",
     fill: "forwards",
   };
-  const sidebar = document.querySelector("aside")?.offsetWidth ?? 0;
+  // Gói tin đứng yên để trình duyệt khỏi vẽ lại cả lớp nhòe ở mỗi khung hình.
+  for (const packet of backdrop.getAnimations({ subtree: true }))
+    packet.pause();
+  const aside = document.querySelector("aside");
+  const sidebar = aside?.offsetWidth ?? 0;
   const desktop = sidebar < window.innerWidth / 2;
   const animations = still
     ? [card, backdrop].map((el) => el.animate({ opacity: [1, 0] }, options))
@@ -123,11 +127,36 @@ function leave(card: HTMLElement, backdrop: HTMLElement, onLeft: () => void) {
         card.animate(
           [
             { opacity: 1 },
-            { opacity: 1, offset: 0.25 },
-            { opacity: 0, offset: 0.6 },
+            { opacity: 1, offset: 0.35 },
+            { opacity: 0, offset: 0.7 },
             { opacity: 0 },
           ],
           { duration, fill: "forwards" },
+        ),
+        ...[card, backdrop.querySelector("svg")].flatMap((el) =>
+          el
+            ? el.animate(
+                [
+                  { filter: "blur(0px)" },
+                  { filter: "blur(28px)", offset: 0.6 },
+                  { filter: "blur(28px)" },
+                ],
+                { duration, fill: "forwards" },
+              )
+            : [],
+        ),
+        // Trang quản trị bên dưới thì ngược lại: đang nhòe rồi nét dần.
+        ...[aside?.parentElement].flatMap((el) =>
+          el
+            ? el.animate(
+                [
+                  { filter: "blur(28px)" },
+                  { filter: "blur(28px)", offset: 0.4, easing: "ease-out" },
+                  { filter: "blur(0px)" },
+                ],
+                { duration },
+              )
+            : [],
         ),
         desktop
           ? backdrop.animate(

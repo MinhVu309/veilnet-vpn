@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, type ReactNode } from "react";
+import { lazy, Suspense, use, useCallback, type ReactNode } from "react";
 import { api, bytes, date, type Traffic } from "@/api";
 import { DataTable } from "@/components/DataTable";
 import { Empty, Load } from "@/components/Feedback";
 import type { Range } from "@/components/TrafficChart";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useData } from "@/lib/hooks";
+import { Entering, useData } from "@/lib/hooks";
 
 // Recharts nặng hơn phần còn lại của trang nên tách riêng, đăng nhập mở nhanh hơn.
 const TrafficChart = lazy(() => import("@/components/TrafficChart"));
@@ -24,6 +24,7 @@ export function TrafficPanel({
     useCallback(() => api<Traffic>("/stats/traffic?range=" + range), [range]),
     60_000,
   );
+  const entering = use(Entering);
   const points = query.data?.points ?? [];
   const skeleton = <Skeleton style={{ height }} />;
   return (
@@ -47,9 +48,13 @@ export function TrafficPanel({
           </Empty>
         ) : (
           <>
-            <Suspense fallback={skeleton}>
-              <TrafficChart points={points} range={range} height={height} />
-            </Suspense>
+            {entering ? (
+              skeleton
+            ) : (
+              <Suspense fallback={skeleton}>
+                <TrafficChart points={points} range={range} height={height} />
+              </Suspense>
+            )}
             {table && (
               <details className="group">
                 <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded-md font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
