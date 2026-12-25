@@ -106,7 +106,13 @@ func (h *CryptoHandshaker) ConsumeInit(ctx context.Context, m *protocol.Handshak
 	if err != nil {
 		return HandshakeResult{}, err
 	}
-	vip, err := h.mgr.alloc.Allocate(dev.ID, dev.StaticIP)
+	// Thiết bị đang có phiên (rekey): giữ IP của phiên, dù admin vừa đổi IP tĩnh.
+	// IP mới áp dụng ở lần kết nối sau khi phiên này kết thúc.
+	want := dev.StaticIP
+	if ip, ok := h.mgr.sessionIP(dev.ID); ok {
+		want = ip
+	}
+	vip, err := h.mgr.alloc.Allocate(dev.ID, want)
 	if err != nil {
 		p.Discard()
 		return HandshakeResult{}, fmt.Errorf("cấp IP cho %s: %w", dev.ID, err)
