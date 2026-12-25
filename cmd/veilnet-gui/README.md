@@ -11,7 +11,10 @@ nút Bật/Tắt, trạng thái, IP ảo, tốc độ tải xuống/tải lên. 
   file exe). Tốc độ lấy từ bộ đếm của adapter (`GetIfEntry2Ex`). Đóng cửa sổ là ngắt: GUI chờ
   client trả lại route và DNS rồi mới thoát. Đã thử trên Windows 11: mở cửa sổ, chọn file, báo lỗi
   thiếu quyền, kết nối split-tunnel tới server Docker cục bộ, xem tốc độ, tắt rồi bật lại; đóng ứng
-  dụng xong thì route IPv4 và DNS trở lại như cũ. **Chưa thử full-tunnel từ GUI trên Windows.**
+  dụng xong thì route IPv4 và DNS trở lại như cũ. Ngày 25/12/2026 thử
+  full-tunnel IPv4 với server trong máy ảo Ubuntu (Hyper-V, nối cầu ra Wi-Fi) trên cùng máy: DNS và
+  Internet đi qua VPN, tắt hoặc đóng cửa sổ thì route và DNS trở lại như cũ. **Chưa thử với server
+  trên một máy vật lý khác.**
 - Thư mục này là **module Go riêng** để CI và `make build` của repo không phải cài WebKit/Node.
 
 ## Build trên Ubuntu 24.04

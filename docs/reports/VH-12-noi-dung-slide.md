@@ -45,14 +45,14 @@
 **Nội dung**
 - Wintun thay cho `/dev/net/tun`
 - `netsh` và IP Helper API thay cho lệnh `ip`
-- Đã thử với server cục bộ: split-tunnel, full-tunnel IPv4, DNS, HTTPS
-- Chưa xác nhận: kết nối tới server lab của nhóm
+- Đã thử split-tunnel, full-tunnel IPv4, DNS, HTTPS; server chạy bằng Docker và trong máy ảo có IP riêng
+- Chưa xác nhận: kết nối tới server trên một máy vật lý khác
 
 **Hình:** bảng so sánh Linux và Windows ở mục 5.
 
-**Lời thuyết trình:** Phần bắt tay, mã hóa và lập kế hoạch route được dùng chung. Chỉ những phần chạm tới hệ điều hành mới viết riêng cho Windows. Bản này đã chạy được trên một máy Windows 11 với server Docker cục bộ. Cả split-tunnel lẫn full-tunnel IPv4 đều đạt, mạng được trả lại sạch sau khi ngắt. Nhóm chưa nghiệm thu với server lab, và bản Windows hiện chạy trong terminal, chưa chạy nền.
+**Lời thuyết trình:** Phần bắt tay, mã hóa và lập kế hoạch route được dùng chung. Chỉ những phần chạm tới hệ điều hành mới viết riêng cho Windows. Bản này đã chạy được trên một máy Windows 11, với server Docker cục bộ và với server trong một máy ảo Ubuntu có IP riêng. Cả split-tunnel lẫn full-tunnel IPv4 đều đạt, mạng được trả lại sạch sau khi ngắt. Nhóm chưa nghiệm thu với server trên một máy vật lý khác. Bản Windows chạy trong terminal hoặc trong GUI, chưa chạy nền.
 
-**Nguồn số liệu:** PR #83, nhật ký nghiệm thu VH-09 ngày 15/12.
+**Nguồn số liệu:** PR #83, nhật ký nghiệm thu VH-09 ngày 15/12, bảng ở mục 9 (GUI full-tunnel ngày 25/12).
 
 ## Slide 5. Web admin quản lý từ cấp cấu hình đến khóa thiết bị
 

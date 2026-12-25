@@ -163,7 +163,7 @@ Client đọc bảng định tuyến qua API thay vì phân tích kết quả c�
 
 Client phải chạy bằng quyền Administrator và chạy trực tiếp trong terminal, ngắt bằng Ctrl+C. Script `package-windows.ps1` tạo gói ZIP gồm `veilnet.exe` và `wintun.dll`, đồng thời kiểm tra mã băm SHA-256 của bộ Wintun trước khi giải nén để phát hiện tệp bị thay đổi.
 
-Bản này đã được thử trên một máy Windows 11 với server Docker chạy cục bộ: split-tunnel ngày 14/12 (PR #83) và full-tunnel IPv4, DNS, HTTPS ngày 15/12 (nhật ký nghiệm thu VH-09). Vì server nằm trên cùng máy, phép thử full-tunnel phải thêm hai tuyến /32 tạm thời để Docker ra được Internet, và chưa kiểm chứng tuyến /32 tới một server ở xa. Kết nối tới server lab của nhóm chưa được xác nhận.
+Bản này đã được thử trên một máy Windows 11 với server Docker chạy cục bộ: split-tunnel ngày 14/12 (PR #83) và full-tunnel IPv4, DNS, HTTPS ngày 15/12 (nhật ký nghiệm thu VH-09). Vì server nằm trên cùng máy, phép thử full-tunnel phải thêm hai tuyến /32 tạm thời để Docker ra được Internet, và chưa kiểm chứng tuyến /32 tới một server ở xa. Ngày 25/12, full-tunnel được thử lại từ GUI với server nằm trong một máy ảo có IP riêng trên mạng Wi-Fi: client tự thêm tuyến /32 tới server và không cần tuyến tạm nào (bảng ở mục 9). Kết nối tới server trên một máy vật lý khác chưa được xác nhận.
 
 ## 6. Socket điều khiển và CLI
 
@@ -234,7 +234,7 @@ Server không lưu khóa riêng của client (D11), nên dù cơ sở dữ liệ
 
 ## 8. Ứng dụng giao diện đồ họa
 
-Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ. Từ ngày 24/12 Vĩnh nhận lại và bổ sung ở PR #94: đọc tốc độ trên Windows, ngắt kết nối an toàn khi đóng cửa sổ và giao diện đồng bộ với web admin. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình, nên khi đóng cửa sổ, nó chờ client trả lại route và DNS rồi mới thoát. Tốc độ lấy từ bộ đếm của adapter qua `GetIfEntry2Ex`. Ngày 24/12, Vĩnh dùng bản Windows để kết nối VPN thật tới server Docker trên cùng máy, ở chế độ split-tunnel. Kết quả nằm trong bảng ở mục 9.
+Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ. Từ ngày 24/12 Vĩnh nhận lại và bổ sung ở PR #94: đọc tốc độ trên Windows, ngắt kết nối an toàn khi đóng cửa sổ và giao diện đồng bộ với web admin. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình, nên khi đóng cửa sổ, nó chờ client trả lại route và DNS rồi mới thoát. Tốc độ lấy từ bộ đếm của adapter qua `GetIfEntry2Ex`. Ngày 24/12, Vĩnh dùng bản Windows để kết nối VPN thật tới server Docker trên cùng máy, ở chế độ split-tunnel. Ngày 25/12, Vĩnh thử tiếp chế độ full-tunnel với server trong một máy ảo Ubuntu. Kết quả nằm trong bảng ở mục 9.
 
 ![Cửa sổ GUI trên Windows khi đã kết nối và đang tải tệp qua VPN](VH-12/gui-windows.png)
 
@@ -256,6 +256,7 @@ Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp 
 | Trang Phiên và mã QR | Giữ được bảng khi làm mới; mã QR giải ra trùng từng byte với tệp YAML | Chrome cục bộ, API mô phỏng | PR #84 |
 | Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng | PR #94 |
 | GUI Windows, split-tunnel | Kết nối và nhận IP 10.8.0.2; hiện 5,7 MB/s khi tải tệp qua VPN bằng curl giới hạn 5 MB/s; đổi khóa hai lần trong hơn 4 phút mà phiên không ngắt; tắt rồi bật lại được; sau khi đóng ứng dụng, server nhận DISCONNECT, bảng route IPv4 và DNS giống hệt trước khi thử | Một máy Windows 11, server Docker cục bộ, ngày 24/12 | PR #94 |
+| GUI Windows, full-tunnel IPv4 | Hai lần bật đều nhận IP 10.8.0.2; route tới 1.1.1.1 và 8.8.8.8 đi qua `veilnet0`, `tracert` qua 10.8.0.1 trước; DNS của adapter là 1.1.1.1 và phân giải được; ping 1.1.1.1 nhận 5/5; ba trang HTTPS trả mã 200; tải 10 MB mất 3,8 và 1,7 giây; server nhận DISCONNECT cả hai lần, một lần bấm Tắt và một lần đóng cửa sổ; sau khi ngắt, bảng route IPv4 và DNS giống hệt trước khi thử | Một máy Windows 11, server cài bằng `deploy/install.sh` trong máy ảo Ubuntu 24.04 (Hyper-V, nối cầu ra Wi-Fi) trên cùng máy, commit `34fa49f`, ngày 25/12 | Nhật ký đo ngày 25/12 |
 | Web admin mới với admin API thật | Đăng nhập, người dùng, thiết bị, phiên, bản đồ, thống kê, nhật ký, khóa và ngắt phiên đều đạt; client bị ngắt phiên dừng hẳn, client bị khóa không nối lại được | Một máy Windows 11, ngày 24/12, server và lõi client thật, hai đầu TUN giả lập trong bộ nhớ | PR #86, phần bình luận |
 | Client Linux với server đóng gói bằng Docker | Ping 4/4; full-tunnel, DNS và Internet qua NAT hoạt động; mạng ngoài chỉ thấy UDP 51900 và ARP; `down` trả route, rule và `resolv.conf` giống từng byte; sau khi bị ngắt phiên 150 giây client không tự nối lại | Bốn container trên một máy, ngày 24/12, commit `2b79aa0`; NAT cần nới quyền container (Issue #91) | PR #86, Issue #90 và #91 |
 
@@ -263,7 +264,7 @@ Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp 
 
 Ở mốc M3, Cường đã chạy đợt đầu ngày 16/12: 11 trên 18 kịch bản web và 5 trên 12 kịch bản client (bằng CLI) đạt, số còn lại chưa chạy hoặc chưa chạy đủ. Kết quả này nằm trong PR #86, đang mở tại thời điểm viết, nên chỉ mang tính tạm thời. Riêng kịch bản M3A-09 ghi rằng client tự nối lại sau khi bị ngắt phiên, trái với mã nguồn và kết quả ở PR #77, nên cần chạy lại. Khi thử lại ngày 24/12, client nhận DISCONNECT thì dừng hẳn; phiên chỉ sống lại ở lần rekey kế tiếp nếu gói DISCONNECT bị mất. [Cập nhật khi PR #86 được merge]
 
-Bốn nội dung chưa có bằng chứng: client Windows trên lab của nhóm, GUI Windows ở chế độ full-tunnel, đổi mạng trên thiết bị vật lý và chạy lại kịch bản M1-09 (server khởi động lại) sau khi sửa Issue #60.
+Ba nội dung chưa có bằng chứng: client Windows với server trên một máy vật lý khác, đổi mạng trên thiết bị vật lý và chạy lại kịch bản M1-09 (server khởi động lại) sau khi sửa Issue #60.
 
 ## 10. Hạn chế và hướng phát triển
 
