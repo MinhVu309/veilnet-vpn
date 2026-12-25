@@ -1,6 +1,6 @@
 # Chương: Ứng dụng client và giao diện quản trị
 
-> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `df1b133` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới trên nhánh `claude/project-thread-n204u3`, chưa merge. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
+> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `df1b133` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới ở PR #89. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
 
 ## 1. Phạm vi và yêu cầu
 
