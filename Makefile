@@ -4,10 +4,7 @@ LDFLAGS := -X github.com/MinhVu309/veilnet-vpn/internal/config.Version=$(VERSION
 
 .PHONY: web build gui test lint fmt cover vuln ci run-server e2e release-local clean
 
-.PHONY: web build test lint fmt cover vuln ci run-server e2e release-local clean
-
 # Build giao diện Web Admin và chép vào internal/admin/webui để go:embed đóng gói.
-
 web:
 	cd web/admin && npm ci && npm run build
 	rm -rf internal/admin/webui && cp -r web/admin/dist internal/admin/webui
@@ -16,11 +13,10 @@ build:
 	go build -ldflags "$(LDFLAGS)" -o bin/ ./cmd/veilnet-server ./cmd/veilnet
 
 # GUI Wails (VH-10): cần libwebkit2gtk-4.1-dev và Node, xem cmd/veilnet-gui/README.md
-
-
 gui:
 	cd cmd/veilnet-gui/frontend && npm ci && npm run build
 	cd cmd/veilnet-gui && go build -tags desktop,production,webkit2_41 -ldflags "-s -w $(LDFLAGS)" -o ../../bin/veilnet-gui .
+
 test:
 	go test -race -cover ./...
 
@@ -54,22 +50,20 @@ run-server: build
 e2e:
 	go test -tags e2e -count=1 -v ./test/e2e/...
 
-# Build thử bộ binary phát hành vào dist/ (VU-13), giống release.yml nhưng không nén.
-# Không tạo tag/release. Windows: chỉ client (server cần TUN Linux).
+# Đóng gói thử bản phát hành vào dist/ (VU-13), cùng script với release.yml nên gói
+# giống hệt trên GitHub Release. Không tạo tag/release. Cần Node, curl, zip, unzip.
 #   make release-local                 # VERSION = git describe
 #   make release-local VERSION=v1.0.0  # ép version khi build thử
-DIST := dist
-RELEASE_LDFLAGS := -s -w $(LDFLAGS)
 SHA256 := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
 
 release-local:
-	rm -rf $(DIST) && mkdir -p $(DIST)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-server-linux-amd64 ./cmd/veilnet-server
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-linux-amd64 ./cmd/veilnet
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(RELEASE_LDFLAGS)" -o $(DIST)/veilnet-windows-amd64.exe ./cmd/veilnet
-	cd $(DIST) && $(SHA256) veilnet-* > SHA256SUMS
-	@echo "Version: $(VERSION)"
-	@ls -l $(DIST)
+	rm -rf dist
+	cd web/admin && npm ci && npm run build
+	cd cmd/veilnet-gui/frontend && npm ci && npm run build
+	scripts/package-release.sh "$(VERSION)" linux amd64
+	scripts/package-release.sh "$(VERSION)" linux arm64
+	scripts/package-release.sh "$(VERSION)" windows amd64
+	cd dist && $(SHA256) *.tar.gz *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
 
 clean:
-	rm -rf bin/ $(DIST)/
+	rm -rf bin/ dist/
