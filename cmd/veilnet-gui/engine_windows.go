@@ -11,6 +11,8 @@ import (
 
 // windowsEngine chạy client ngay trong tiến trình GUI (client Windows chưa có chế độ nền).
 type windowsEngine struct {
+	manage func(ctx context.Context, path string, ready func(error)) error
+
 	mu        sync.Mutex
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -18,7 +20,7 @@ type windowsEngine struct {
 	lastErr   error
 }
 
-func newEngine() engine { return &windowsEngine{} }
+func newEngine() engine { return &windowsEngine{manage: client.Manage} }
 
 func (e *windowsEngine) Up(ctx context.Context, path string) error {
 	runCtx, cancel := context.WithCancel(context.Background())
@@ -29,7 +31,7 @@ func (e *windowsEngine) Up(ctx context.Context, path string) error {
 	e.mu.Unlock()
 	go func() {
 		defer close(done)
-		err := client.Manage(runCtx, path, func(err error) {
+		err := e.manage(runCtx, path, func(err error) {
 			e.mu.Lock()
 			e.connected = err == nil
 			e.mu.Unlock()
@@ -56,17 +58,30 @@ func (e *windowsEngine) Down(ctx context.Context) error {
 	if cancel == nil {
 		return nil
 	}
+	select {
+	case <-done: // Client đã tự dừng, lỗi cũ không phải lỗi của lần tắt này.
+		e.mu.Lock()
+		e.lastErr = nil
+		e.mu.Unlock()
+		return nil
+	default:
+	}
 	cancel()
 	select {
 	case <-done:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	// Manage đã bỏ lỗi do hủy; lỗi còn lại là chưa trả lại được route, DNS hoặc adapter.
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	err := e.lastErr
 	e.lastErr = nil
-	e.mu.Unlock()
-	return nil
+	return err
 }
+
+// Close ngắt tunnel trước khi tiến trình thoát, nếu không route /32 tới server còn sót lại.
+func (e *windowsEngine) Close(ctx context.Context) error { return e.Down(ctx) }
 
 func (e *windowsEngine) Status(context.Context) (string, error) {
 	e.mu.Lock()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { backend, errorText, type Status } from "./backend";
+import { Tunnel } from "./Tunnel";
 
 const empty: Status = {
   state: "disconnected",
@@ -33,7 +34,7 @@ function speed(bytesPerSecond: number, supported: boolean): string {
   if (!supported) return "—";
   if (bytesPerSecond < 1000) return `${Math.round(bytesPerSecond)} B/s`;
   if (bytesPerSecond < 1_000_000) return `${Math.round(bytesPerSecond / 1000)} KB/s`;
-  return `${(bytesPerSecond / 1_000_000).toFixed(1)} MB/s`;
+  return `${(bytesPerSecond / 1_000_000).toFixed(1).replace(".", ",")} MB/s`;
 }
 
 function duration(seconds: number): string {
@@ -82,22 +83,21 @@ export default function App() {
         ? backend().Disconnect()
         : backend().Connect(),
     );
-  const caption =
-    notice ||
-    (state === "connected" ? duration(status.connectedFor) : status.message);
+  const problem = notice || (state === "error" ? status.message : "");
+  const measured = status.statsSupported || state !== "connected";
 
   return (
     <main className={`app ${state}`}>
       <header className="top">
+        <svg className="shield" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+        </svg>
         <span className="brand">VeilNet</span>
         <span className="tag">VPN</span>
       </header>
 
       <section className="control">
-        <span className="badge">
-          <i className="dot" aria-hidden="true" />
-          {badge[state]}
-        </span>
+        <Tunnel state={state} rxRate={status.rxRate} txRate={status.txRate} />
         <button
           type="button"
           className="power"
@@ -105,47 +105,79 @@ export default function App() {
           disabled={busy || (!status.configPath && state !== "connected")}
           aria-label={`${action[state]} VeilNet`}
         >
-          {action[state]}
+          <span key={state}>{action[state]}</span>
         </button>
-        <p className={notice || state === "error" ? "caption warn" : "caption"} role="status">
-          {caption}
-        </p>
       </section>
 
-      <section className="panel info">
-        <h2>Thông tin kết nối</h2>
+      <section className="card" aria-label="Thông tin kết nối">
+        <div className="state">
+          <span className="badge" role="status">
+            <i className="dot" aria-hidden="true" />
+            {badge[state]}
+          </span>
+          {!problem && (
+            <span className="caption">
+              {state === "connected"
+                ? duration(status.connectedFor)
+                : status.message}
+            </span>
+          )}
+        </div>
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
+
         <dl>
           <div className="full">
             <dt>IP ảo</dt>
-            <dd>{status.virtualIp || "—"}</dd>
+            <dd className="mono">{status.virtualIp || "—"}</dd>
           </div>
           <div>
-            <dt>Tải xuống</dt>
-            <dd>{speed(status.rxRate, status.statsSupported || state !== "connected")}</dd>
+            <dt>
+              <Arrow className="rx" d="M12 5v14M19 12l-7 7-7-7" />
+              Tải xuống
+            </dt>
+            <dd>{speed(status.rxRate, measured)}</dd>
           </div>
           <div>
-            <dt>Tải lên</dt>
-            <dd>{speed(status.txRate, status.statsSupported || state !== "connected")}</dd>
+            <dt>
+              <Arrow className="tx" d="M12 19V5M5 12l7-7 7 7" />
+              Tải lên
+            </dt>
+            <dd>{speed(status.txRate, measured)}</dd>
           </div>
         </dl>
-      </section>
 
-      <section className="panel config">
-        <div>
-          <span className="label">Cấu hình</span>
-          <span className="file" title={status.configPath}>
-            {status.configName || "Chưa chọn file"}
-          </span>
+        <div className="config">
+          <div>
+            <span className="label">Cấu hình</span>
+            <span
+              className={status.configName ? "file mono" : "file"}
+              title={status.configPath}
+            >
+              {status.configName || "Chưa chọn file"}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pick"
+            disabled={busy || state === "connected" || state === "connecting"}
+            onClick={() => run(() => backend().ChooseConfig())}
+          >
+            Chọn file
+          </button>
         </div>
-        <button
-          type="button"
-          className="pick"
-          disabled={busy || state === "connected" || state === "connecting"}
-          onClick={() => run(() => backend().ChooseConfig())}
-        >
-          Chọn file
-        </button>
       </section>
     </main>
+  );
+}
+
+function Arrow({ className, d }: { className: string; d: string }) {
+  return (
+    <svg className={`arrow ${className}`} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
   );
 }

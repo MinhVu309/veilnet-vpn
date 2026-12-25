@@ -30,6 +30,8 @@ type engine interface {
 	Down(ctx context.Context) error
 	// Status trả chuỗi trạng thái như lệnh `veilnet status`.
 	Status(ctx context.Context) (string, error)
+	// Close dọn phần client nằm trong tiến trình GUI trước khi thoát.
+	Close(ctx context.Context) error
 }
 
 // Status là ảnh chụp trạng thái cho giao diện.
@@ -84,13 +86,19 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
-// shutdown không ngắt tunnel: đóng cửa sổ thì VPN vẫn chạy nền (Linux).
+// shutdown chạy khi đóng cửa sổ. Trên Linux VPN vẫn chạy nền; trên Windows client
+// nằm trong tiến trình này nên phải chờ Close trả lại route và DNS rồi mới thoát.
 func (a *App) shutdown(context.Context) {
 	a.mu.Lock()
 	cancel := a.upCancel
 	a.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	if err := a.engine.Close(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "đóng VeilNet:", err)
 	}
 }
 

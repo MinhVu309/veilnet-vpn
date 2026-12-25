@@ -18,4 +18,6 @@ func (otherEngine) Up(context.Context, string) error { return errUnsupported }
 
 func (otherEngine) Down(context.Context) error { return nil }
 
+func (otherEngine) Close(context.Context) error { return nil }
+
 func (otherEngine) Status(context.Context) (string, error) { return "Đã ngắt kết nối", nil }
