@@ -17,10 +17,12 @@ Tài liệu này hướng dẫn quản trị viên triển khai máy chủ `veil
 ### 2.1. Tạo tài khoản Admin lần đầu qua CLI
 Trên máy chủ chạy `veilnet-server`, sử dụng công cụ quản trị để khởi tạo tài khoản đăng nhập Web Admin:
 
-    ./bin/veilnet-server admin create --username admin --password "<mat-khau-manh>"
+    ./bin/veilnet-server admin create --db /duong/dan/toi/veilnet.db --username admin
+
+*(Mật khẩu được nhập trực tiếp khi terminal hỏi, hoặc truyền qua biến môi trường `VEILNET_ADMIN_PASSWORD`)*
 
 ### 2.2. Đăng nhập Web Admin
-1. Mở trình duyệt và truy cập `[http://127.0.0.1:8080](http://127.0.0.1:8080)` (hoặc `[http://10.8.0.1:8080](http://10.8.0.1:8080)` khi đã kết nối VPN).
+1. Mở trình duyệt và truy cập `http://127.0.0.1:8080` (hoặc `http://10.8.0.1:8080` khi đã kết nối VPN).
 2. Nhập tên đăng nhập và mật khẩu quản trị viên, sau đó bấm **Đăng nhập**.
 
 ![Màn hình đăng nhập Web Admin](images/admin-login.png)
@@ -44,7 +46,7 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 
 ### 3.2. Quản lý Người dùng (`#users`)
 1. Chọn mục **Người dùng** trên thanh điều hướng bên trái.
-2. Bấm **Tạo người dùng**, điền **Họ tên**, **Email**, **Ghi chú** (phòng ban/vai trò) và bật trạng thái **Hoạt động** -> bấm **Lưu**.
+2. Bấm **Thêm người dùng**, điền **Họ tên**, **Email**, **Ghi chú** (phòng ban/vai trò) và bật trạng thái **Hoạt động** -> bấm **Lưu**.
 3. Để tạm dừng toàn bộ quyền truy cập của một nhân sự, bấm nút **Khóa** trên dòng tương ứng (toàn bộ thiết bị thuộc người dùng này sẽ bị ngắt kết nối ngay lập tức).
 
 ![Trang quản lý Người dùng](images/admin-users.png)
@@ -52,7 +54,7 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 ---
 
 ### 3.3. Quản lý Thiết bị & Cấp phát cấu hình (`#devices`)
-1. Chọn mục **Thiết bị** -> bấm **Thêm thiết bị**.
+1. Chọn mục **Thiết bị** -> bấm **Tạo thiết bị**.
 2. Chọn **Người dùng** sở hữu, nhập **Tên thiết bị** (ví dụ `laptop-ubuntu`), để trống **IP tĩnh** nếu muốn cấp phát động trong dải `10.8.0.0/24` và để trống **Khóa công khai** để máy chủ tự động sinh cặp khóa.
 3. Ngay sau khi tạo thành công, hệ thống hiển thị hộp thoại cấu hình **1 lần duy nhất**:
    - Bấm **Tải veilnet.yaml** để tải tệp cấu hình gửi cho người dùng.
@@ -89,5 +91,5 @@ Mọi thao tác thay đổi cấu hình hệ thống (`user.create`, `device.cre
 
 ## 4. Kiểm tra sức khỏe & Xử lý sự cố vận hành
 
-- **Kiểm tra trạng thái server (Healthcheck):** Chạy lệnh `curl -s [http://127.0.0.1:8080/api/v1/health](http://127.0.0.1:8080/api/v1/health)` — kết quả trả về `{"status":"ok",...}` xác nhận tiến trình quản trị đang hoạt động bình thường.
+- **Kiểm tra trạng thái server (Healthcheck):** Chạy lệnh `curl -s http://127.0.0.1:8080/api/v1/health` — kết quả trả về `{"status":"ok",...}` xác nhận tiến trình quản trị đang hoạt động bình thường.
 - **Không truy cập được Web Admin từ máy ngoài:** Kiểm tra lại đường hầm VPN; theo thiết kế bảo mật, cổng `8080` chỉ lắng nghe trên `127.0.0.1` và `10.8.0.1`, không mở trực tiếp ra IP công cộng.
