@@ -108,9 +108,9 @@ func TestInternetViaNAT(t *testing.T) {
 	}
 }
 
-// checkSourceIP mở listener TCP ở đích giả lập (trong tiến trình test, tức
-// root netns), cho client-a kết nối tới và đọc lại IP nguồn mà listener thấy.
-func checkSourceIP(t *testing.T) {
+// probeSourceIP mở listener TCP ở đích giả lập (trong tiến trình test, tức
+// root netns), cho client-a kết nối tới và trả IP nguồn mà listener thấy.
+func probeSourceIP(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", net.JoinHostPort(fakeInternetIP, "0"))
 	if err != nil {
@@ -140,15 +140,20 @@ func checkSourceIP(t *testing.T) {
 	out, err := runInNetns(ctx, nsClientA, "bash", "-c",
 		`exec 3<>/dev/tcp/`+fakeInternetIP+`/"$1" && cat <&3`, "_", port)
 	if err != nil {
-		t.Fatalf("client-a không kết nối TCP được tới %s:%s qua tunnel: %v\n%s", fakeInternetIP, port, err, out)
+		t.Fatalf("client-a không kết nối TCP được tới %s:%s: %v\n%s", fakeInternetIP, port, err, out)
 	}
-	got := strings.TrimSpace(out)
-	switch got {
+	return strings.TrimSpace(out)
+}
+
+// checkSourceIP kiểm đích giả lập thấy client-a dưới IP WAN của server.
+func checkSourceIP(t *testing.T) {
+	t.Helper()
+	switch got := probeSourceIP(t); got {
 	case serverWANIP:
 		t.Logf("IP nguồn đích thấy: %s (IP WAN của server), đúng NAT", got)
 	case clientAStaticIP:
 		t.Fatalf("đích thấy IP ảo %s của client: NAT không masquerade", got)
 	default:
-		t.Fatalf("IP nguồn đích thấy là %q, muốn %s\noutput:\n%s", got, serverWANIP, out)
+		t.Fatalf("IP nguồn đích thấy là %q, muốn %s", got, serverWANIP)
 	}
 }
