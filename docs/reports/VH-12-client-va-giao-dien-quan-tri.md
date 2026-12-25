@@ -1,6 +1,6 @@
 # Chương: Ứng dụng client và giao diện quản trị
 
-> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `df1b133` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới ở PR #89. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
+> Bản nháp VH-12, người phụ trách: Vĩnh. Phần client đối chiếu với nhánh `main` tại commit `df1b133` (24/12/2026). Phần web đối chiếu với giao diện VH-11 mới ở PR #94. Số hiệu PR thuộc repo `MinhVu309/veilnet-vpn`. Các dòng `[Chèn ảnh: ...]` là chỗ cần bổ sung hình.
 
 ## 1. Phạm vi và yêu cầu
 
@@ -234,7 +234,7 @@ Server không lưu khóa riêng của client (D11), nên dù cơ sở dữ liệ
 
 ## 8. Ứng dụng giao diện đồ họa
 
-Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ. Từ ngày 24/12 Vĩnh nhận lại và bổ sung ở PR #89: đọc tốc độ trên Windows, ngắt kết nối an toàn khi đóng cửa sổ và giao diện đồng bộ với web admin. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình, nên khi đóng cửa sổ, nó chờ client trả lại route và DNS rồi mới thoát. Tốc độ lấy từ bộ đếm của adapter qua `GetIfEntry2Ex`. Ngày 24/12, Vĩnh dùng bản Windows để kết nối VPN thật tới server Docker trên cùng máy, ở chế độ split-tunnel. Kết quả nằm trong bảng ở mục 9.
+Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp buổi demo giữa kỳ. Từ ngày 24/12 Vĩnh nhận lại và bổ sung ở PR #94: đọc tốc độ trên Windows, ngắt kết nối an toàn khi đóng cửa sổ và giao diện đồng bộ với web admin. `veilnet-gui` dùng Wails v2, gồm một màn hình: chọn tệp cấu hình, bật hoặc tắt, xem trạng thái, IP ảo và tốc độ. Trên Linux, ứng dụng gọi `veilnet up` và dùng lại socket điều khiển ở mục 6, vì vậy đóng cửa sổ không làm ngắt VPN. Trên Windows, ứng dụng chạy engine trong cùng tiến trình, nên khi đóng cửa sổ, nó chờ client trả lại route và DNS rồi mới thoát. Tốc độ lấy từ bộ đếm của adapter qua `GetIfEntry2Ex`. Ngày 24/12, Vĩnh dùng bản Windows để kết nối VPN thật tới server Docker trên cùng máy, ở chế độ split-tunnel. Kết quả nằm trong bảng ở mục 9.
 
 ![Cửa sổ GUI trên Windows khi đã kết nối và đang tải tệp qua VPN](VH-12/gui-windows.png)
 
@@ -254,8 +254,8 @@ Bản đầu của phần này do Vũ thực hiện (VH-10, PR #85) để kịp 
 | Client Windows, split-tunnel | Ping 3/3, trung bình 5 ms, adapter được gỡ khi ngắt | Một máy Windows 11, server Docker cục bộ | PR #83 |
 | Client Windows, full-tunnel IPv4 | Ping 10.8.0.1 nhận 3/3, trung bình 2 ms; phân giải DNS qua 10.8.0.1; HTTPS trả mã 200 từ địa chỉ nguồn 10.8.0.10; sau khi ngắt, adapter và route được gỡ sạch | Một máy Windows 11, server Docker cục bộ, commit `ebc8167`, ngày 15/12 | Nhật ký nghiệm thu VH-09 (`01-Windows.log`, `02-Server.log`) |
 | Trang Phiên và mã QR | Giữ được bảng khi làm mới; mã QR giải ra trùng từng byte với tệp YAML | Chrome cục bộ, API mô phỏng | PR #84 |
-| Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng | PR #89 |
-| GUI Windows, split-tunnel | Kết nối và nhận IP 10.8.0.2; hiện 5,7 MB/s khi tải tệp qua VPN bằng curl giới hạn 5 MB/s; đổi khóa hai lần trong hơn 4 phút mà phiên không ngắt; tắt rồi bật lại được; sau khi đóng ứng dụng, server nhận DISCONNECT, bảng route IPv4 và DNS giống hệt trước khi thử | Một máy Windows 11, server Docker cục bộ, ngày 24/12 | PR #89 |
+| Giao diện web admin mới (VH-11) | Đăng nhập, 6 trang và luồng tạo thiết bị chạy không lỗi; lint, kiểm tra định dạng, build đạt; không tràn ngang ở 375 và 768 px | Chrome cục bộ, API mô phỏng | PR #94 |
+| GUI Windows, split-tunnel | Kết nối và nhận IP 10.8.0.2; hiện 5,7 MB/s khi tải tệp qua VPN bằng curl giới hạn 5 MB/s; đổi khóa hai lần trong hơn 4 phút mà phiên không ngắt; tắt rồi bật lại được; sau khi đóng ứng dụng, server nhận DISCONNECT, bảng route IPv4 và DNS giống hệt trước khi thử | Một máy Windows 11, server Docker cục bộ, ngày 24/12 | PR #94 |
 | Web admin mới với admin API thật | Đăng nhập, người dùng, thiết bị, phiên, bản đồ, thống kê, nhật ký, khóa và ngắt phiên đều đạt; client bị ngắt phiên dừng hẳn, client bị khóa không nối lại được | Một máy Windows 11, ngày 24/12, server và lõi client thật, hai đầu TUN giả lập trong bộ nhớ | PR #86, phần bình luận |
 | Client Linux với server đóng gói bằng Docker | Ping 4/4; full-tunnel, DNS và Internet qua NAT hoạt động; mạng ngoài chỉ thấy UDP 51900 và ARP; `down` trả route, rule và `resolv.conf` giống từng byte; sau khi bị ngắt phiên 150 giây client không tự nối lại | Bốn container trên một máy, ngày 24/12, commit `2b79aa0`; NAT cần nới quyền container (Issue #91) | PR #86, Issue #90 và #91 |
 
