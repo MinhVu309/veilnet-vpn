@@ -23,11 +23,17 @@ if [[ ! -f "${SCHEMA_PATH}" ]]; then
   exit 1
 fi
 
+if ! grep -qiE 'CREATE[[:space:]]+(TABLE|INDEX)[[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS' "${SCHEMA_PATH}"; then
+  echo "Canh bao: ${SCHEMA_PATH} khong thay IF NOT EXISTS; chay lai lan 2 co the loi." >&2
+fi
+
 mkdir -p "$(dirname "${DB_PATH}")"
+sqlite3 "${DB_PATH}" "PRAGMA busy_timeout = 5000;" < /dev/null
 sqlite3 "${DB_PATH}" < "${SCHEMA_PATH}"
 
 sqlite3 "${DB_PATH}" <<'SQL'
-BEGIN TRANSACTION;
+PRAGMA foreign_keys = ON;
+BEGIN IMMEDIATE;
 
 INSERT OR IGNORE INTO users (id, full_name, email, note, enabled, created_at) VALUES
   ('usr_demo_01', 'Nguyen Van An',  'an.demo@veilnet.local',  'Tai khoan demo hoat dong', 1, '2026-12-20T08:00:00Z'),

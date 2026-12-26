@@ -11,3 +11,4 @@
 ## Lưu ý
 - Các `public_key` trong script là khóa mẫu cố định 32 bytes, chỉ dùng để hiển thị/demo trên Web Admin, không dùng kết nối client thật.
 - Script dùng `INSERT OR IGNORE` để chạy lại không nhân bản dữ liệu; nếu đã chỉnh sửa DB demo và muốn làm sạch lại từ đầu, hãy xóa file DB demo rồi chạy seed lại.
+- Nếu chạy trên WSL2 từ repo lưu trên Windows (`/mnt/e/...`), đảm bảo `deploy/seed/seed-demo.sh` dùng line ending **LF** (`sed -i 's/\r$//' deploy/seed/seed-demo.sh`).
