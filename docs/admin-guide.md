@@ -46,8 +46,8 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 
 ### 3.2. Quản lý Người dùng (`#users`)
 1. Chọn mục **Người dùng** trên thanh điều hướng bên trái.
-2. Bấm **Thêm người dùng**, điền **Họ tên**, **Email**, **Ghi chú** (phòng ban/vai trò) và bật trạng thái **Hoạt động** -> bấm **Lưu**.
-3. Để tạm dừng toàn bộ quyền truy cập của một nhân sự, bấm nút **Khóa** trên dòng tương ứng (toàn bộ thiết bị thuộc người dùng này sẽ bị ngắt kết nối ngay lập tức).
+2. Nhập **Họ tên**, **Email** và **Ghi chú**, sau đó bấm **Thêm người dùng** (tài khoản mới mặc định ở trạng thái **Hoạt động**).
+3. Ở từng dòng trong bảng danh sách, bấm **Sửa** để cập nhật thông tin, hoặc bấm **Khóa** để tạm dừng toàn bộ quyền truy cập của người dùng đó (mọi thiết bị thuộc người dùng này sẽ bị ngắt kết nối ngay lập tức).
 
 ![Trang quản lý Người dùng](images/admin-users.png)
 
@@ -57,8 +57,8 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 1. Chọn mục **Thiết bị** -> bấm **Tạo thiết bị**.
 2. Chọn **Người dùng** sở hữu, nhập **Tên thiết bị** (ví dụ `laptop-ubuntu`), để trống **IP tĩnh** nếu muốn cấp phát động trong dải `10.8.0.0/24` và để trống **Khóa công khai** để máy chủ tự động sinh cặp khóa.
 3. Ngay sau khi tạo thành công, hệ thống hiển thị hộp thoại cấu hình **1 lần duy nhất**:
-   - Bấm **Tải veilnet.yaml** để tải tệp cấu hình gửi cho người dùng.
-   - Hoặc bấm **Hiện mã QR** để quét trực tiếp trên thiết bị di động.
+  - Bấm **Tải veilnet.yaml** để tải tệp cấu hình gửi cho người dùng.
+  - Hoặc bấm **Hiện mã QR** để quét trực tiếp trên thiết bị di động.
 
 ![Tạo thiết bị và tải tệp cấu hình veilnet.yaml](images/admin-devices.png)
 

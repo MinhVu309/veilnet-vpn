@@ -29,6 +29,7 @@ Một tệp cấu hình chuẩn xuất từ Web Admin có các trường thông 
 
 - `interface.mtu`: Mặc định `1400` byte để tránh phân mảnh gói tin UDP qua Internet.
 - `routing.mode`: Chế độ `full` chuyển toàn bộ lưu lượng truy cập Internet và truy vấn DNS của thiết bị qua đường hầm mã hóa VeilNet.
+- **Lưu ý khi test cục bộ:** Không dùng trực tiếp placeholder `<ip-hoặc-tên-miền-server>:51900`; nếu chạy client chung máy với server, đổi `endpoint` sang địa chỉ server phù hợp và tránh trùng tên giao diện TUN (`veilnet0`).
 
 ---
 
@@ -52,10 +53,11 @@ Khi không còn nhu cầu sử dụng, ngắt kết nối và khôi phục bản
 
 ## 4. Hướng dẫn kết nối qua ứng dụng giao diện (App Client)
 
-1. **Mở ứng dụng VeilNet Client** bằng quyền quản trị viên (Run as Administrator trên Windows).
-2. **Nạp tệp cấu hình:** Bấm nút **Chọn tệp cấu hình** và trỏ tới tệp `veilnet.yaml` đã nhận từ quản trị viên.
-3. **Bật kết nối:** Bấm nút **Kết nối**. Chờ trạng thái chuyển sang **Đã kết nối**, màn hình sẽ hiển thị **IP ảo (`10.8.0.x`)** và **tốc độ tải lên/xuống (Rx/Tx)** theo thời gian thực.
-4. **Ngắt kết nối:** Bấm nút **Ngắt kết nối** trên màn hình chính để đóng đường hầm và trả mạng về trạng thái ban đầu.
+1. **Mở ứng dụng VeilNet Client** bằng quyền quản trị viên (Run as Administrator trên Windows hoặc `sudo` trên Linux).
+2. **Nạp tệp cấu hình:** Bấm nút **Chọn file** và trỏ tới tệp `veilnet.yaml` đã nhận từ quản trị viên.
+3. **Bật kết nối:** Bấm nút **Bật**. Chờ trạng thái chuyển sang **Đã kết nối**, màn hình sẽ hiển thị **IP ảo (`10.8.0.x`)** và **tốc độ tải lên/xuống (Rx/Tx)** theo thời gian thực.
+4. **Ngắt kết nối:** Bấm nút **Tắt** trên màn hình chính để đóng đường hầm và trả mạng về trạng thái ban đầu.
+5. **Xử lý khi lỗi:** Nếu giao diện chuyển sang **Thử lại**, đọc thông báo lỗi trên thẻ trạng thái trước khi thao tác lại.
 
 ---
 
@@ -65,4 +67,4 @@ Khi không còn nhu cầu sử dụng, ngắt kết nối và khôi phục bản
 | :--- | :--- | :--- |
 | `server chưa trả lời xác thực sau 10 lần bắt tay: i/o timeout` | Máy chủ không phản hồi do sai `endpoint`, tường lửa chặn UDP `51900`, hoặc thiết bị đã bị quản trị viên **Khóa** trên Web Admin. | Kiểm tra lại kết nối mạng, xác nhận cổng UDP `51900` thông suốt, hoặc liên hệ quản trị viên kiểm tra trạng thái thiết bị. |
 | Lỗi `permission denied` / không tạo được `veilnet0` | Chạy ứng dụng thiếu quyền quản trị mạng. | Chạy lại bằng `sudo` (Linux) hoặc mở ứng dụng bằng **Run as Administrator** (Windows). |
-| Mất kết nối tạm thời khi đổi Wi-Fi sang 4G | Địa chỉ IP nguồn của máy trạm thay đổi. | Đợi vài giây để client tự động bắt tay lại (roaming) hoặc bấm **Ngắt kết nối** rồi **Kết nối** lại. |
+| Mất kết nối tạm thời khi đổi Wi-Fi sang 4G | Địa chỉ IP nguồn của máy trạm thay đổi. | Đợi vài giây để client tự động bắt tay lại (roaming) hoặc bấm **Tắt** rồi **Bật** lại. |
