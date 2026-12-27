@@ -6,13 +6,13 @@ Tài liệu này hướng dẫn người dùng cài đặt, nạp tệp cấu h�
 
 ## 1. Yêu cầu hệ thống & Chuẩn bị
 
-1. **Tệp cấu hình thiết bị (`veilnet.yaml`):** Do quản trị viên cấp phát khi tạo thiết bị mới trên hệ thống Web Admin (chứa tên giao diện `interface.name`, khóa riêng `interface.privateKey`, địa chỉ máy chủ `server.endpoint` và khóa công khai máy chủ `server.publicKey`)[cite: 16].
+1. **Tệp cấu hình thiết bị (`veilnet.yaml`):** Do quản trị viên cấp phát khi tạo thiết bị mới trên hệ thống Web Admin (chứa tên giao diện `interface.name`, khóa riêng `interface.privateKey`, địa chỉ máy chủ `server.endpoint` và khóa công khai máy chủ `server.publicKey`).
 2. **Quyền quản trị hệ thống:**
-   - **Trên Linux:** Cần `sudo` / `root` để tạo giao diện mạng ảo TUN (`veilnet0`) và cập nhật bảng định tuyến.
-   - **Trên Windows:** Chạy ứng dụng bằng **Run as Administrator** (hoặc mở Terminal/PowerShell quyền Administrator) để cấp quyền quản trị mạng.
+  - **Trên Linux:** Cần `sudo` / `root` để tạo giao diện mạng ảo TUN (`veilnet0`) và cập nhật bảng định tuyến.
+  - **Trên Windows:** Chạy ứng dụng bằng **Run as Administrator** (hoặc mở Terminal/PowerShell quyền Administrator) để cấp quyền quản trị mạng.
 3. **Kết nối mạng:** Máy trạm mở truy cập ra Internet và không bị tường lửa nội bộ chặn cổng **UDP `51900`**.
 
-> **Lưu ý bảo mật (bắt buộc trên Linux):** Tệp `veilnet.yaml` chứa khóa riêng (`privateKey`) định danh duy nhất cho thiết bị của bạn. Không chia sẻ tệp này và **bắt buộc** chạy `chmod 600 veilnet.yaml` trên Linux trước khi sử dụng[cite: 16].
+> **Lưu ý bảo mật (bắt buộc trên Linux):** Tệp `veilnet.yaml` chứa khóa riêng (`privateKey`) định danh duy nhất cho thiết bị của bạn. Không chia sẻ tệp này và **bắt buộc** chạy `chmod 600 veilnet.yaml` trên Linux trước khi sử dụng.
 
 ---
 
@@ -29,8 +29,8 @@ Một tệp cấu hình chuẩn xuất từ Web Admin có các trường thông 
     routing:
       mode: full
 
-- `interface.name`: Tên giao diện mạng ảo (mặc định `veilnet0`); bắt buộc phải có để client không báo thiếu `interface.name`[cite: 16].
-- `routing.mode`: Chế độ `full` chuyển lưu lượng **IPv4** (Internet và truy vấn DNS) của thiết bị qua đường hầm mã hóa VeilNet[cite: 16].
+- `interface.name`: Tên giao diện mạng ảo (mặc định `veilnet0`); bắt buộc phải có để client không báo thiếu `interface.name`.
+- `routing.mode`: Chế độ `full` chuyển lưu lượng **IPv4** (Internet và truy vấn DNS) của thiết bị qua đường hầm mã hóa VeilNet.
 - **Lưu ý khi test cục bộ:** Không dùng trực tiếp placeholder `<ip-hoặc-tên-miền-server>:51900`; nếu chạy client chung máy với server, đổi `endpoint` sang địa chỉ server phù hợp và tránh trùng tên giao diện TUN (`veilnet0`).
 
 ---

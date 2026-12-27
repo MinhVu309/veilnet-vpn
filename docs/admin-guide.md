@@ -34,11 +34,13 @@ Trên máy chủ chạy `veilnet-server`, sử dụng công cụ quản trị đ
 ## 3. Các chức năng quản trị trên Web Admin
 
 ### 3.1. Tổng quan hệ thống (`#overview`)
-Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhanh 4 chỉ số vận hành theo thời gian thực:
-- **Người dùng:** Tổng số tài khoản và số tài khoản đang hoạt động.
-- **Thiết bị:** Tổng số thiết bị đã cấp phát cấu hình.
+Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhanh 5 chỉ số vận hành theo thời gian thực và **Bản đồ đường hầm**:
 - **Phiên online:** Số lượng thiết bị đang duy trì kết nối VPN.
-- **Lưu lượng:** Tổng dung lượng dữ liệu tải lên/xuống (Rx/Tx) của toàn hệ thống.
+- **Thiết bị:** Tổng số thiết bị đã cấp phát cấu hình.
+- **Người dùng:** Tổng số tài khoản và số tài khoản đang hoạt động.
+- **Tổng gửi:** Tổng dung lượng dữ liệu đã gửi lên từ các thiết bị.
+- **Tổng nhận:** Tổng dung lượng dữ liệu đã nhận về từ các thiết bị.
+- **Bản đồ đường hầm:** Sơ đồ trực quan các đường hầm đang mở giữa máy chủ và thiết bị (kèm IP ảo và tốc độ gửi/nhận tức thời).
 
 ![Trang Tổng quan Web Admin](images/admin-overview.png)
 
@@ -56,9 +58,7 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 ### 3.3. Quản lý Thiết bị & Cấp phát cấu hình (`#devices`)
 1. Chọn mục **Thiết bị** -> bấm **Tạo thiết bị**.
 2. Chọn **Người dùng** sở hữu, nhập **Tên thiết bị** (ví dụ `laptop-ubuntu`), để trống **IP tĩnh** nếu muốn cấp phát động trong dải `10.8.0.0/24` và để trống **Khóa công khai** để máy chủ tự động sinh cặp khóa.
-3. Ngay sau khi tạo thành công, hệ thống hiển thị hộp thoại cấu hình **1 lần duy nhất**:
-  - Bấm **Tải veilnet.yaml** để tải tệp cấu hình gửi cho người dùng.
-  - Hoặc bấm **Hiện mã QR** để quét trực tiếp trên thiết bị di động.
+3. Ngay sau khi tạo thành công, hệ thống hiển thị hộp thoại cấu hình **1 lần duy nhất** — bấm **Tải veilnet.yaml** để tải tệp cấu hình gửi cho người dùng.
 
 ![Tạo thiết bị và tải tệp cấu hình veilnet.yaml](images/admin-devices.png)
 
@@ -67,9 +67,9 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 ---
 
 ### 3.4. Giám sát Phiên online & Ngắt kết nối (`#sessions`)
-Màn hình **Phiên online** liệt kê danh sách các thiết bị đang kết nối kèm **IP ảo (`10.8.0.x`)**, **Endpoint thật**, thời điểm bắt đầu và dung lượng **Gửi / Nhận (Rx/Tx)**.
+Màn hình **Phiên online** liệt kê danh sách các thiết bị đang kết nối kèm **Thiết bị**, **IP ảo (`10.8.0.x`)**, **Endpoint**, **Kết nối lúc**, **Bắt tay gần nhất**, **Gửi / Nhận** và **Thao tác**.
 
-- **Ngắt phiên (Kick):** Bấm nút **Ngắt phiên** để chấm dứt ngay phiên kết nối hiện tại (`reason=kick`). Lưu ý: nếu thiết bị vẫn đang ở trạng thái **Cho phép**, tiến trình nền phía client có thể tự động bắt tay kết nối lại; để chặn vĩnh viễn cần kết hợp thao tác **Khóa** tại mục **Thiết bị**.
+- **Ngắt phiên (Kick):** Bấm nút **Ngắt phiên** để chấm dứt ngay phiên kết nối hiện tại (`reason=kick`). Theo hành vi hiện tại trên nhánh `main`, client sẽ dừng hẳn khi nhận lệnh ngắt phiên (không tự động kết nối lại); nếu cần kết nối lại, người dùng thao tác bật lại trên client và để chặn vĩnh viễn cần kết hợp **Khóa** tại mục **Thiết bị**.
 
 ![Giám sát Phiên online](images/admin-sessions.png)
 
