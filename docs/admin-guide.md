@@ -38,8 +38,8 @@ Sau khi đăng nhập thành công, màn hình **Tổng quan** hiển thị nhan
 - **Phiên online:** Số lượng thiết bị đang duy trì kết nối VPN.
 - **Thiết bị:** Tổng số thiết bị đã cấp phát cấu hình.
 - **Người dùng:** Tổng số tài khoản và số tài khoản đang hoạt động.
-- **Tổng gửi:** Tổng dung lượng dữ liệu đã gửi lên từ các thiết bị.
-- **Tổng nhận:** Tổng dung lượng dữ liệu đã nhận về từ các thiết bị.
+- **Tổng gửi:** Dung lượng máy chủ gửi tới các thiết bị.
+- **Tổng nhận:** Dung lượng máy chủ nhận từ các thiết bị.
 - **Bản đồ đường hầm:** Sơ đồ trực quan các đường hầm đang mở giữa máy chủ và thiết bị (kèm IP ảo và tốc độ gửi/nhận tức thời).
 
 ![Trang Tổng quan Web Admin](images/admin-overview.png)
