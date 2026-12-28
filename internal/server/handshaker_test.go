@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,8 +20,18 @@ import (
 type realHarness struct {
 	*routerHarness
 	serverPub [32]byte
+	devMu     *sync.Mutex // bảo vệ devices: router tra cứu ở goroutine khác
 	devices   map[[32]byte]DeviceInfo
 	pool      *ipam.Pool
+}
+
+// setStaticIP đổi IP tĩnh của thiết bị như PATCH /devices/{id} làm với store.
+func (h *realHarness) setStaticIP(pub [32]byte, ip netip.Addr) {
+	h.devMu.Lock()
+	defer h.devMu.Unlock()
+	d := h.devices[pub]
+	d.StaticIP = ip
+	h.devices[pub] = d
 }
 
 type denyAll struct{}
@@ -47,7 +58,10 @@ func startReal(t *testing.T, limiter InitLimiter, clients ...crypto.KeyPair) *re
 	for i, c := range clients {
 		devices[c.Public] = DeviceInfo{ID: string(rune('a' + i)), Enabled: true}
 	}
+	devMu := &sync.Mutex{}
 	lookup := func(_ context.Context, pub [32]byte) (DeviceInfo, error) {
+		devMu.Lock()
+		defer devMu.Unlock()
 		if d, ok := devices[pub]; ok {
 			return d, nil
 		}
@@ -81,7 +95,7 @@ func startReal(t *testing.T, limiter InitLimiter, clients ...crypto.KeyPair) *re
 			t.Error("Run không dừng")
 		}
 	})
-	return &realHarness{routerHarness: h, serverPub: server.Public, devices: devices, pool: pool}
+	return &realHarness{routerHarness: h, serverPub: server.Public, devMu: devMu, devices: devices, pool: pool}
 }
 
 // realConnect handshake bằng crypto.Initiator rồi gửi keepalive xác nhận khóa.
@@ -221,6 +235,60 @@ func TestRealRehandshakeKeepsIP(t *testing.T) {
 	h.tun.in <- pong
 	if got, ok := c2.recv(time.Second); !ok || !bytes.Equal(got, pong) {
 		t.Fatal("khóa mới không dùng được")
+	}
+}
+
+// Issue #90: admin đổi IP tĩnh lúc thiết bị đang online thì rekey vẫn chạy với
+// IP của phiên; IP mới chỉ áp dụng khi phiên cũ đã kết thúc.
+func TestRealRekeyAfterStaticIPChange(t *testing.T) {
+	ip10, ip20 := netip.MustParseAddr("10.8.0.10"), netip.MustParseAddr("10.8.0.20")
+	tests := []struct {
+		name          string
+		before, after netip.Addr // zero = IP động
+		wantReconnect netip.Addr
+	}{
+		{"động sang tĩnh", netip.Addr{}, ip20, ip20},
+		{"tĩnh sang tĩnh khác", ip10, ip20, ip20},
+		{"tĩnh sang động", ip10, netip.Addr{}, ip10}, // ipam cấp lại IP gần nhất
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := mustKeyPair(t)
+			h := startReal(t, nil, a)
+			h.setStaticIP(a.Public, tc.before)
+			_, first, ok := h.realConnect(a, 1)
+			if !ok {
+				t.Fatal("không kết nối được lần đầu")
+			}
+			h.setStaticIP(a.Public, tc.after)
+
+			var c *testClient
+			for i := uint32(2); i <= 3; i++ { // rekey hai lần liên tiếp
+				var cfg protocol.TunnelConfig
+				if c, cfg, ok = h.realConnect(a, i); !ok {
+					t.Fatalf("rekey %d bị từ chối", i-1)
+				}
+				if cfg.VirtualIP != first.VirtualIP {
+					t.Fatalf("rekey %d đổi IP %s → %s", i-1, first.VirtualIP, cfg.VirtualIP)
+				}
+			}
+			ping := ipv4(first.VirtualIP, serverIP, "sau rekey")
+			c.send(ping)
+			select {
+			case got := <-h.tun.out:
+				if !bytes.Equal(got, ping) {
+					t.Fatal("TUN server nhận sai gói")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("tunnel không chạy sau rekey")
+			}
+
+			c.send([]byte{ctrlPrefix, ctrlDisconnect})
+			waitFor(t, func() bool { _, held := h.pool.Lookup(first.VirtualIP); return !held })
+			if _, cfg, ok := h.realConnect(a, 4); !ok || cfg.VirtualIP != tc.wantReconnect {
+				t.Fatalf("kết nối lại: ok=%v ip=%s, muốn %s", ok, cfg.VirtualIP, tc.wantReconnect)
+			}
+		})
 	}
 }
 

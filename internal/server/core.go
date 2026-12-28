@@ -175,6 +175,17 @@ func (m *Manager) abortHandshake(deviceID string) {
 	}
 }
 
+// sessionIP trả IP ảo của phiên đang có trong bảng, kể cả phiên chưa xác nhận khóa.
+func (m *Manager) sessionIP(deviceID string) (netip.Addr, bool) {
+	m.Table.mu.RLock()
+	defer m.Table.mu.RUnlock()
+	s, ok := m.Table.byDevice[deviceID]
+	if !ok {
+		return netip.Addr{}, false
+	}
+	return s.VirtualIP, true
+}
+
 // HandshakeAllowed báo thiết bị có được handshake không. Handshaker phải gọi
 // trước khi cấp IP (bước 5 của docs/protocol.md mục 4.5).
 func (m *Manager) HandshakeAllowed(deviceID string) bool {

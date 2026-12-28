@@ -1,0 +1,15 @@
+.git
+.github
+bin
+dist
+*.db
+*.db-*
+*.key
+*.out
+coverage*
+server.yaml
+veilnet.yaml
+node_modules
+web/admin/node_modules
+web/admin/dist
+tiendotask.md

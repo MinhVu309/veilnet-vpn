@@ -23,6 +23,7 @@ export interface Session {
   endpoint: string;
   virtualIp: string;
   connectedAt: string;
+  lastHandshakeAt: string;
   rxBytes: number;
   txBytes: number;
 }
@@ -99,13 +100,29 @@ export async function api<T = void>(
   return response.json() as Promise<T>;
 }
 
-export function bytes(n: number): string {
+export function bytes(n: number, compact = false): string {
   const i = n <= 0 ? 0 : Math.min(4, Math.floor(Math.log(n) / Math.log(1024)));
+  const value = n / 1024 ** i;
+  const digits = compact && value >= 10 ? 0 : 1;
   return (
-    (n / 1024 ** i).toLocaleString("vi", { maximumFractionDigits: 1 }) +
+    value.toLocaleString("vi", { maximumFractionDigits: digits }) +
     " " +
     ["B", "KB", "MB", "GB", "TB"][i]
   );
 }
+
+export const rate = (n: number) => bytes(Math.round(n), true) + "/s";
+
+const actions: Record<string, string> = {
+  "user.create": "Tạo người dùng",
+  "user.update": "Cập nhật người dùng",
+  "user.delete": "Xóa người dùng",
+  "device.create": "Tạo thiết bị",
+  "device.update": "Cập nhật thiết bị",
+  "device.delete": "Xóa thiết bị",
+  "session.kick": "Ngắt phiên",
+};
+
+export const actionLabel = (action: string) => actions[action] ?? action;
 
 export const date = (s: string) => new Date(s).toLocaleString("vi");

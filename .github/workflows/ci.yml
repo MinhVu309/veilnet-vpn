@@ -120,8 +120,6 @@ jobs:
     needs: [lint, test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Dòng experimental lỗi không làm đỏ CI (Windows chờ VH-09).
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
@@ -131,19 +129,16 @@ jobs:
             goarch: amd64
             pkg: ./cmd/veilnet-server
             out: veilnet-server
-            experimental: false
           - name: client-linux-amd64
             goos: linux
             goarch: amd64
             pkg: ./cmd/veilnet
             out: veilnet
-            experimental: false
           - name: client-windows-amd64
             goos: windows
             goarch: amd64
             pkg: ./cmd/veilnet
             out: veilnet.exe
-            experimental: true
     steps:
       - uses: actions/checkout@v7
         with:
