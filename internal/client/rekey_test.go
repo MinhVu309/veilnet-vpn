@@ -176,7 +176,13 @@ func TestRekeyLimits(t *testing.T) {
 			now := time.Now()
 			flow := &rotatingSession{current: active, created: now.Add(-tc.age), lastSent: now}
 			result := make(chan error, 1)
-			go func() { result <- flow.receive(conn, io.Discard, 1300, initiator, 20*time.Millisecond, 2) }()
+			retry := 20 * time.Millisecond
+			if tc.reply {
+				// Server test chỉ trả lời INIT đầu tiên. Máy chậm mà client kịp gửi
+				// INIT thứ hai thì RESP bị bỏ qua, nên không cho gửi lại trong lúc chờ.
+				retry = udpTestTimeout
+			}
+			go func() { result <- flow.receive(conn, io.Discard, 1300, initiator, retry, 2) }()
 			cfg.VirtualIP = netip.MustParseAddr("10.8.0.10")
 			if tc.reply {
 				respondOnUDP(t, server, responder, cfg)
