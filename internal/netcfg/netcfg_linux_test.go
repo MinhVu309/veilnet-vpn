@@ -214,3 +214,31 @@ func TestSetupValidationAndErrors(t *testing.T) {
 		})
 	}
 }
+
+type readOnlySysctlOps struct {
+	*fakeSysOps
+}
+
+func (r *readOnlySysctlOps) WriteFile(path string, data []byte, perm os.FileMode) error {
+	if path == ipForwardSysctlPath {
+		return errors.New("read-only file system")
+	}
+	return r.fakeSysOps.WriteFile(path, data, perm)
+}
+
+func TestSetupSkipsWriteWhenIPForwardAlreadyOne(t *testing.T) {
+	base := newFakeSysOps()
+	base.files[ipForwardSysctlPath] = []byte("1\n")
+	ops := &readOnlySysctlOps{fakeSysOps: base}
+
+	cfg := DefaultConfig()
+	cfg.StateDir = t.TempDir()
+
+	td, err := setupWithOps(cfg, ops, ipForwardSysctlPath)
+	if err != nil {
+		t.Fatalf("Setup phải bỏ qua ghi khi ip_forward đã là 1, nhận lỗi: %v", err)
+	}
+	if err := td(); err != nil {
+		t.Fatalf("Teardown phải bỏ qua ghi khi prev=1, nhận lỗi: %v", err)
+	}
+}

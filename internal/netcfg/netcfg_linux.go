@@ -142,6 +142,13 @@ func saveAndEnableIPForward(ops sysOps, sysctlPath, prevFile string) error {
 		return fmt.Errorf("netcfg: đọc %s: %w", prevFile, err)
 	}
 
+	curBytes, err := ops.ReadFile(sysctlPath)
+	if err != nil {
+		return fmt.Errorf("netcfg: đọc %s: %w", sysctlPath, err)
+	}
+	if strings.TrimSpace(string(curBytes)) == "1" {
+		return nil
+	}
 	if err := ops.WriteFile(sysctlPath, []byte("1\n"), 0o644); err != nil {
 		return fmt.Errorf("netcfg: bật net.ipv4.ip_forward=1: %w", err)
 	}
@@ -160,8 +167,10 @@ func restoreIPForward(ops sysOps, sysctlPath, prevFile string) error {
 	if prev != "0" && prev != "1" {
 		return fmt.Errorf("netcfg: giá trị trong %s không hợp lệ (%q)", prevFile, prev)
 	}
-	if err := ops.WriteFile(sysctlPath, []byte(prev+"\n"), 0o644); err != nil {
-		return fmt.Errorf("netcfg: khôi phục ip_forward=%s: %w", prev, err)
+	if prev == "0" {
+		if err := ops.WriteFile(sysctlPath, []byte("0\n"), 0o644); err != nil {
+			return fmt.Errorf("netcfg: khôi phục ip_forward=%s: %w", prev, err)
+		}
 	}
 	if err := ops.Remove(prevFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("netcfg: xóa %s: %w", prevFile, err)
