@@ -18,3 +18,17 @@ Simulated 3-node network (`server`, `client-a`, `client-b`) behind NAT using Lin
 1. Create 3 Ubuntu 24.04 VMs: `veilnet-server`, `veilnet-client-a`, `veilnet-client-b`.
 2. `veilnet-server`: Adapter 1 = NAT, Adapter 2 = Internal Network `veilnet-wan` (`203.0.113.10/24`).
 3. `veilnet-client-a` & `client-b`: Adapter 1 = Internal Network `veilnet-wan` (`203.0.113.21/24` and `203.0.113.22/24`).
+
+## 4. Benchmark (`lab/bench.sh` — TR-10)
+
+1. Cài thêm `iperf3`: `sudo apt install -y iperf3`
+
+2. Bật lab 3 node: `sudo ./lab/netns-up.sh`
+
+3. Chạy thử: `./lab/bench.sh --dry-run`
+
+4. Chạy đo đầy đủ: `sudo ./lab/bench.sh --out lab/bench-results.csv`
+
+5. Đo riêng 1–2 chế độ: `sudo ./lab/bench.sh --modes direct,veilnet --out lab/bench-results.csv`
+
+6. Điền số liệu từ `lab/bench-results.csv` vào `docs/reports/benchmark.md`.
