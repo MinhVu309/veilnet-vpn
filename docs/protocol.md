@@ -1,6 +1,6 @@
 # Đặc tả giao thức VeilNet
 
-Phiên bản: **v1.0.3** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
+Phiên bản: **v1.0.4** (chốt 10/12/2026, VI-04 + VU-06), tag `protocol-v1.0`.
 File này là nguồn sự thật về gói tin và handshake. Muốn đổi: mở PR sửa file này trước, Việt góp ý, Vũ merge, tăng phiên bản, rồi mới sửa code (CONVENTIONS mục 6.3).
 
 ## 1. Chung
@@ -200,11 +200,14 @@ HKDF ở bước này dùng `salt = ck`, IKM rỗng (0 byte), `info` rỗng.
    - qua hết thì ghi `lastTS = timestamp`.
 8. Cấp IP, tạo RESP, tạo phiên `next` (4.4).
 
-**Ai giữ `lastTS`:** server giữ một bảng `lastTS` theo **device ID** (map + khóa), sống suốt tiến trình và độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `PeerLookup` chỉ trả `(deviceID, enabled, err)`. `Responder` thực hiện bước 7 qua `TimestampGuard.Advance(deviceID, ts, now)`, một thao tác so sánh-rồi-ghi nguyên tử theo thiết bị (`internal/crypto`, bản trong bộ nhớ là `MemoryTimestamps`); server có thể thay bằng bản khác nếu giữ đúng ngữ nghĩa này.
+**Ai giữ `lastTS`:** server giữ `lastTS` theo **device ID**, độc lập với phiên: `Kick`, hết SESSION_TIMEOUT hay `DisableDevice` **không** xóa nó. `PeerLookup` chỉ trả `(deviceID, enabled, err)`. `Responder` thực hiện bước 7 qua `TimestampGuard.Advance(deviceID, ts, now)`, một thao tác so sánh-rồi-ghi nguyên tử theo thiết bị. Có hai bản cài:
 
-**Rủi ro của `lastTS` chỉ trong bộ nhớ.** Mất `lastTS` khi server khởi động lại (cùng cách WireGuard) thì INIT cũ bị phát lại vẫn được nhận. Kẻ phát lại không có `e` nên không giải được RESP hay DATA, nhưng vẫn có thể: (1) tạo `next` rồi chờ; tuy `next` chưa đổi endpoint nhờ quy tắc 4.4, nó vẫn chiếm IP; (2) nếu INIT bắt được mang timestamp tương lai thì đẩy `lastTS` lên cao khiến client thật bị khóa ngoài; (3) phát lại hàng loạt gây tốn DH và làm bẩn lịch sử phiên (`RecordSessionStart`).
+- **Mặc định (store SQLite):** `store.TimestampGuard` (TR-07, #73). Lần đầu gặp một thiết bị thì nạp `last_handshake_ts` từ DB; khi qua bước 7 thì ghi DB trước rồi mới cập nhật bản trong RAM, tất cả dưới một khóa. Vì vậy `lastTS` **còn nguyên sau khi server khởi động lại**: INIT cũ bị phát lại sau restart vẫn bị chặn ở `timestamp ≤ lastTS`.
+- **Chế độ lab `--peers` (không có store):** `crypto.MemoryTimestamps`, chỉ trong RAM, mất khi server khởi động lại.
 
-**Giảm thiểu ở v1.0:** cửa sổ ±120 s ở bước 7 (chặn timestamp tương lai xa luôn; chặn timestamp quá cũ khi chưa có `lastTS`) và quy tắc `next` ở 4.4 (endpoint chỉ đổi theo DATA đã xác thực). Hệ quả: server và client **cần đồng bộ giờ (NTP)**; client lệch quá 120 s bị từ chối. Phương án đầy đủ là lưu `lastTS` vào `store`; việc này đổi `DeviceStore` nên để sau và cần Trí đồng ý. Ghi vào báo cáo bảo mật (VI-09).
+**Rủi ro còn lại (chỉ ở chế độ `--peers`).** Mất `lastTS` khi khởi động lại (cùng cách WireGuard) thì INIT cũ bị phát lại vẫn được nhận. Kẻ phát lại không có `e` nên không giải được RESP hay DATA, nhưng vẫn có thể: (1) tạo `next` rồi chờ; tuy `next` chưa đổi endpoint nhờ quy tắc 4.4, nó vẫn chiếm IP; (2) nếu INIT bắt được mang timestamp tương lai thì đẩy `lastTS` lên cao khiến client thật bị khóa ngoài; (3) phát lại hàng loạt gây tốn DH. Ở chế độ SQLite, thiết bị chưa từng handshake (chưa có `last_handshake_ts`) cũng đi theo nhánh "chưa có `lastTS`" của bước 7.
+
+**Giảm thiểu:** cửa sổ ±120 s ở bước 7 (chặn timestamp tương lai xa luôn; chặn timestamp quá cũ khi chưa có `lastTS`) và quy tắc `next` ở 4.4 (endpoint chỉ đổi theo DATA đã xác thực). Hệ quả: server và client **cần đồng bộ giờ (NTP)**; client lệch quá 120 s bị từ chối. Xem R1 trong `docs/reports/security-review.md`.
 
 Mọi lỗi trên đều **im lặng**: không phản hồi, chỉ tăng bộ đếm `dropped`. Tên lỗi dự kiến để log ở mức debug (khai báo trong VI-05): `ErrBadMAC`, `ErrUnknownPeer`, `ErrPeerDisabled`, `ErrReplayedHandshake`, `ErrDecrypt`, `ErrInvalidKey`. Ngoài ra đã có `ErrReplay` và `ErrKeyExpired` cho DATA.
 
@@ -299,7 +302,7 @@ TUN mặc định **1400**: 1500 − 20 (IPv4) − 8 (UDP) − 32 (overhead DATA
 
 ## 7. Chế độ thô `--insecure-plain` (đã bỏ ở VU-07)
 
-Chế độ này chỉ dùng ở mốc M1 (gói DATA với tag giả 16 byte 0, chưa có handshake). Server đã bỏ ở VU-07; cờ `--insecure-plain` còn sót ở client sẽ bỏ trong việc của Vĩnh. Mọi gói DATA hợp lệ đều phải mã hóa theo mục 2.4 và mục 4.
+Chế độ này chỉ dùng ở mốc M1 (gói DATA với tag giả 16 byte 0, chưa có handshake). Đã bỏ hẳn ở cả server (VU-07) và client: trên `main` không còn cờ `--insecure-plain` hay đường xử lý gói thô nào trong `cmd/` và `internal/`. Mọi gói DATA hợp lệ đều phải mã hóa theo mục 2.4 và mục 4.
 
 ## 8. Lịch sử phiên bản
 
@@ -311,3 +314,4 @@ Chế độ này chỉ dùng ở mốc M1 (gói DATA với tag giả 16 byte 0, 
 | v1.0.1 | 10/12/2026 | VI-05: làm rõ `lastTS` giữ qua `TimestampGuard`, `PeerLookup` chỉ trả `(deviceID, enabled, err)`. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
 | v1.0.2 | 10/12/2026 | VI-07: ghi đúng hiện trạng `REJECT_AFTER_MESSAGES` (`Cipher` đã chặn ở giá trị này). Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
 | v1.0.3 | 12/12/2026 | VU-07: bỏ chế độ thô `--insecure-plain` ở server, mục 7 chỉ còn ghi chú. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
+| v1.0.4 | 30/12/2026 | VI-09: mục 4.5 ghi đúng hiện trạng `lastTS` lưu bền trong SQLite (#73), rủi ro mất `lastTS` chỉ còn ở chế độ `--peers`; mục 7 ghi client cũng đã bỏ `--insecure-plain`. Không đổi định dạng gói, thuật toán hay test vector; không gắn tag mới |
