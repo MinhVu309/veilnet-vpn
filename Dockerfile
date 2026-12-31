@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS web-builder
+FROM node:22-bookworm-slim AS web-builder
 WORKDIR /src/web/admin
 COPY web/admin/package.json web/admin/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -30,6 +30,7 @@ RUN apt-get update && \
 COPY --from=go-builder /out/veilnet-server /usr/local/bin/veilnet-server
 COPY --from=go-builder /out/veilnet /usr/local/bin/veilnet
 COPY server.example.yaml /etc/veilnet/server.example.yaml
+RUN sed -i '/^[[:space:]]*webDir:/d' /etc/veilnet/server.example.yaml
 COPY deploy/ /opt/veilnet/deploy/
 
 RUN mkdir -p /etc/veilnet /var/lib/veilnet /run/veilnet && \
