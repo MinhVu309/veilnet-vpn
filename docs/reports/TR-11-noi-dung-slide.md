@@ -15,7 +15,7 @@
 ## Slide 3: Triển khai (VM Linux & Docker)
 - **VM Linux:** `sudo ./deploy/install.sh` — cài idempotent binary, config, khóa, SQLite và `systemd` service.
 - **Docker:** Multi-stage build (`node:22-bookworm-slim` + `golang:1.26-bookworm`).
-- Chạy an toàn không cần nới quyền container: `--cap-add=NET_ADMIN`, `--device /dev/net/tun`, `--sysctl net.ipv4.ip_forward=1`.
+- Chỉ cấp thêm `NET_ADMIN` và `/dev/net/tun`, không cần `--privileged`: `--cap-add=NET_ADMIN`, `--device /dev/net/tun`, `--sysctl net.ipv4.ip_forward=1`.
 
 ## Slide 4: Lab 3 node & Script Benchmark (`TR-10`)
 - Mô phỏng 3 node (`server`, `client-a`, `client-b`) sau NAT bằng Linux `netns` (`lab/netns-up.sh`).
