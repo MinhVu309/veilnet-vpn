@@ -1,8 +1,8 @@
 # Báo cáo security review: mật mã và handshake (VI-09)
 
-Người làm: Việt. Phiên bản code được xem: `main` tại `5d1bdd4` (12/12/2026), cập nhật mục admin API, R1 và mục 5 theo `d4a15f8` (13/12/2026). Giao thức: `docs/protocol.md` v1.0.3.
+Người làm: Việt. Phiên bản code được xem: `main` tại `5d1bdd4` (12/12/2026), cập nhật mục admin API, R1 và mục 5 theo `d4a15f8` (13/12/2026); bổ sung ảnh Wireshark, ping 10 phút qua rekey và cổng nghe thật của admin API theo `ba290a5` (30/12/2026). Giao thức: `docs/protocol.md` v1.0.3.
 
-Phạm vi: `internal/crypto`, đường xử lý INIT/DATA của `internal/server` (`router.go`, `handshaker.go`, `session.go`), cách client dùng API crypto (`internal/client`). Admin API (của Trí) được kiểm riêng ở mục 3a. Chưa nằm trong phạm vi (xem mục 5): ảnh Wireshark do chính mình chụp, tự chạy E2E trên lab Linux.
+Phạm vi: `internal/crypto`, đường xử lý INIT/DATA của `internal/server` (`router.go`, `handshaker.go`, `session.go`), cách client dùng API crypto (`internal/client`). Admin API (của Trí) được kiểm riêng ở mục 3a. Bằng chứng chạy thật trên lab Linux (ảnh Wireshark, ping 10 phút qua rekey, cổng nghe của admin API) ở mục 5.
 
 Cách làm: đọc code theo checklist, đối chiếu với test đã có (gồm E2E của Vũ ở `test/e2e`, mình chỉ đọc chứ chưa chạy vì cần Linux netns và quyền root), bổ sung fuzz. Báo cáo này ghi rõ mục nào đã **chạy test**, mục nào chỉ **đọc code**.
 
@@ -62,7 +62,7 @@ Chạy test HTTP trên `internal/admin` tại `main` `d4a15f8` (test tạm, khô
 | Cookie `HttpOnly`, `SameSite=Strict`; logout | Đạt. `Secure` chỉ đặt khi có TLS (D09, HTTP nội bộ). Token cũ sau logout bị 401 |
 | Khóa đăng nhập 5 lần sai, không né được bằng `X-Forwarded-For` | Đạt |
 | Giới hạn body, không lộ mật khẩu hay khóa riêng trong phản hồi | Đạt |
-| API chỉ nghe `10.8.0.1` và `127.0.0.1` | Đạt ở mức cấu hình (`config.buildAdmin` từ chối địa chỉ khác). Chưa kiểm bind thật vì việc ghép admin vào `veilnet-server` còn ở #77 |
+| API chỉ nghe `10.8.0.1` và `127.0.0.1` | Đạt, đã chạy server thật (mục 5.3): chỉ mở `10.8.0.1:8080` và `127.0.0.1:8080`; cấu hình `0.0.0.0` hay IP WAN bị từ chối khi khởi động |
 
 Phát hiện đã mở Issue cho Trí và đã sửa trong #65, mình kiểm lại đạt: #69 (suy ra tên đăng nhập qua thời gian phản hồi), #70 (bộ giới hạn đăng nhập phình bộ nhớ, nay có trần), #71 phần thu hồi token khi đăng xuất.
 
@@ -81,11 +81,46 @@ Còn lại (hạn chế đã biết, #71 đã đóng): khóa đăng nhập theo 
 | R7 | Kênh điều khiển DISCONNECT là gói DATA đã xác thực; không có xác nhận hai chiều, gói bị mất thì client không biết | Thông tin | Client hết keepalive sẽ thử handshake lại | Không cần xử lý |
 | R8 | Admin API: khóa đăng nhập theo (IP, tên), không theo tài khoản | Thấp | API chỉ nghe trong VPN và loopback; mỗi (IP, tên) vẫn bị khóa sau 5 lần sai | Thêm bộ đếm theo tài khoản nếu còn thời gian |
 
-## 5. Chưa làm được và phụ thuộc người khác
+## 5. Kiểm thử trên lab Linux
 
-- **Bind thật của admin API:** chờ #77 (ghép admin vào `veilnet-server`) để kiểm cổng chỉ mở trên `10.8.0.1` và loopback khi server chạy.
-- **Ảnh Wireshark do chính mình chụp:** `TestEncryptedTwoClients/payload không lộ trên dây` của Vũ đã kiểm tự động bằng `tcpdump` (payload ping hiện trên TUN nhưng không hiện trong gói UDP trên `eth0`). Ảnh Wireshark minh họa cho báo cáo thì cần lab Linux; sẽ bổ sung vào `docs/reports/`.
-- **Ping 10 phút qua 4 lần rekey:** client đã có vòng rekey (#57, dùng `RekeyDue`/`KeyExpired`) và có `TestRekey` (E2E); bản chạy dài trên lab thì chưa chạy.
+Lab netns trong WSL Ubuntu, server và client build từ `main`. Mục 5.1 và 5.2 chạy ngày 15/12/2026 (`ebc8167`), mục 5.3 chạy ngày 30/12/2026 (`ba290a5`).
+
+### 5.1 Ảnh Wireshark: payload đã mã hóa trên dây
+
+Bắt đồng thời trên card ngoài (`wire.pcap`, UDP cổng 51900) và trên TUN (`tun.pcap`) trong lúc client ping `10.8.0.1` với payload chứa chuỗi `VeilNetE2E-plain`.
+
+![Gói DATA trên dây](VI-09/wireshark-udp-ma-hoa.png)
+
+Hình 1. `wire.pcap`, gói 5: UDP `203.0.113.1:59487 → 203.0.113.10:51900`, 116 byte dữ liệu = 32 byte đầu DATA + 84 byte gói ICMP đã mã hóa. Byte đầu `04` là type DATA, theo sau là 3 byte reserved, `receiver_idx` và counter; phần còn lại là ciphertext, không đọc được chuỗi nào.
+
+![Gói ICMP trong tunnel](VI-09/wireshark-tun-ro.png)
+
+Hình 2. `tun.pcap`: 10 gói ICMP echo giữa `10.8.0.10` và `10.8.0.1`, đọc rõ chuỗi `VeilNetE2E-plain` trong payload.
+
+Đếm bằng `grep` trên file bắt gói: chuỗi ping xuất hiện **0 lần** trong `wire.pcap` và **10 lần** trong `tun.pcap`. Trong `wire.pcap` thấy đúng thứ tự gói của mục 2 đặc tả: INIT 148 byte, RESP 108 byte, keepalive 32 byte, rồi DATA. Kết quả khớp với `TestEncryptedTwoClients/payload không lộ trên dây` (E2E của Vũ) và M2-04 của Cường.
+
+### 5.2 Ping 10 phút qua các lần rekey
+
+`ping -i 0.2 -c 3000 10.8.0.1` từ client, từ 03:07:54Z đến 03:18:03Z (15/12/2026):
+
+- 3000/3000 gói, mất 0%; rtt min/tb/max = 0,441 / 0,786 / 3,280 ms.
+- Server ghi 6 handshake: 1 lần đầu và 5 lần rekey, cách đều 120 s (03:07:52, 03:09:52, 03:11:52, 03:13:52, 03:15:52, 03:17:52), đúng `REKEY_AFTER_TIME` ở mục 5 đặc tả.
+- Không mất gói nào khi đổi khóa, nên quy tắc `next`/`current`/`previous` (mục 4.4 đặc tả) hoạt động đúng khi chạy thật.
+
+### 5.3 Cổng nghe thật của admin API
+
+Chạy `veilnet-server` (build từ `ba290a5`) trong một netns riêng có thêm card giả `wan0` mang IP `192.0.2.10`, đặt `VEILNET_JWT_SECRET`, rồi xem `ss -ltn`/`ss -lun` và gọi `GET /api/v1/health`:
+
+| Cấu hình `admin.listen` | Kết quả |
+|---|---|
+| Không ghi (mặc định) | TCP chỉ mở `10.8.0.1:8080` và `127.0.0.1:8080`, cả hai trả 200; `192.0.2.10:8080` (WAN) không kết nối được |
+| `[0.0.0.0:8080]` | Server không khởi động: `admin.listen "0.0.0.0:8080": chỉ được nghe 10.8.0.1 hoặc loopback (D09)` |
+| `[192.0.2.10:8080]` | Server không khởi động, cùng lỗi trên |
+
+Cổng UDP duy nhất là `*:51900` (cổng VPN). Từ ngoài VPN không tới được admin API, đúng D09. Khi chạy Docker chỉ publish `51900/udp`, không publish `8080`.
+
+### 5.4 Còn lại
+
 - **Race detector:** máy làm báo cáo không có gcc nên không chạy `-race` cục bộ; kết quả `-race` lấy từ CI và từ lần chạy của Vũ (`-race -count=5`).
 
 ## 6. Kết luận
