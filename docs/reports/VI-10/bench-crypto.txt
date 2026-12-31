@@ -1,0 +1,27 @@
+# go test ./internal/crypto/ -run '^$' -bench 'BenchmarkHandshake|BenchmarkDataCipher1400|BenchmarkOpen1400|BenchmarkInitLimiterAllow' -benchmem -count=5 -benchtime=2s
+# main ba290a5, 30/12/2026, Windows 11, AMD Ryzen 5 6600H, go1.27.4
+goos: windows
+goarch: amd64
+pkg: github.com/MinhVu309/veilnet-vpn/internal/crypto
+cpu: AMD Ryzen 5 6600H with Radeon Graphics         
+BenchmarkHandshake-12           	    1773	   1235204 ns/op	   23270 B/op	     334 allocs/op
+BenchmarkHandshake-12           	    2073	   1262966 ns/op	   23264 B/op	     334 allocs/op
+BenchmarkHandshake-12           	    2016	   1215322 ns/op	   23264 B/op	     334 allocs/op
+BenchmarkHandshake-12           	    1917	   1229916 ns/op	   23264 B/op	     334 allocs/op
+BenchmarkHandshake-12           	    2078	   1208791 ns/op	   23264 B/op	     334 allocs/op
+BenchmarkDataCipher1400-12      	 2934024	       826.5 ns/op	1693.90 MB/s	       0 B/op	       0 allocs/op
+BenchmarkDataCipher1400-12      	 2871146	       813.1 ns/op	1721.89 MB/s	       0 B/op	       0 allocs/op
+BenchmarkDataCipher1400-12      	 2934673	       804.1 ns/op	1741.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkDataCipher1400-12      	 2921966	       764.3 ns/op	1831.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkDataCipher1400-12      	 3033792	       781.6 ns/op	1791.14 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen1400-12            	 3152472	       765.3 ns/op	1829.36 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen1400-12            	 3159171	       762.0 ns/op	1837.32 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen1400-12            	 2959898	       787.2 ns/op	1778.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen1400-12            	 3068048	       759.5 ns/op	1843.37 MB/s	       0 B/op	       0 allocs/op
+BenchmarkOpen1400-12            	 2900786	       827.7 ns/op	1691.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkInitLimiterAllow-12    	37153024	        68.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInitLimiterAllow-12    	32884144	        71.62 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInitLimiterAllow-12    	36316809	        69.32 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInitLimiterAllow-12    	34132798	        74.56 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInitLimiterAllow-12    	32929714	        69.64 ns/op	       0 B/op	       0 allocs/op
+ok  	github.com/MinhVu309/veilnet-vpn/internal/crypto	75.712s
