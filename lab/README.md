@@ -32,3 +32,15 @@ Simulated 3-node network (`server`, `client-a`, `client-b`) behind NAT using Lin
 5. Đo riêng 1–2 chế độ: `sudo ./lab/bench.sh --modes direct,veilnet --out lab/bench-results.csv`
 
 6. Điền số liệu từ `lab/bench-results.csv` vào `docs/reports/benchmark.md`.
+
+### 4.1. Bật VeilNet (10.8.0.1)
+Tạo `/tmp/vn-lab/srv.key` (chmod 600), `/tmp/vn-lab/peers.txt` (`client-a <CA_PUB> 10.8.0.2`), `server.yaml` (`nat.enabled: false`), `client-a.yaml` (`routing.mode: split`, `splitRoutes: [10.8.0.0/24]`), rồi chạy:
+- `sudo ip netns exec server nohup veilnet-server -c /tmp/vn-lab/server.yaml -peers /tmp/vn-lab/peers.txt >/tmp/vn-lab/srv.log 2>&1 &`
+- `sudo ip netns exec client-a nohup veilnet up -c /tmp/vn-lab/client-a.yaml --foreground >/tmp/vn-lab/ca.log 2>&1 &`
+- Kiểm tra: `sudo ip netns exec client-a ping -c 2 10.8.0.1`
+
+### 4.2. Dựng WireGuard (10.9.0.1)
+Cài `sudo apt install -y wireguard-tools`, sinh khóa (`wg genkey | tee ... | wg pubkey`), rồi tạo `wg0`:
+- `server`: `10.9.0.1/24`, `listen-port 51820`, `peer <CA_PUB> allowed-ips 10.9.0.2/32`
+- `client-a`: `10.9.0.2/24`, `peer <SRV_PUB> endpoint 203.0.113.10:51820 allowed-ips 10.9.0.0/24`
+- Kiểm tra: `sudo ip netns exec client-a ping -c 2 10.9.0.1`

@@ -94,7 +94,7 @@ for scen in "${SCEN_ARR[@]}"; do
       echo "[DRY-RUN] mode=${mode} scenario=${scen} target=${tgt}"
       continue
     fi
-    if ! ip netns exec "${NS_CLIENT}" ping -c 1 -W 2 "${tgt}" >/dev/null 2>&1; then
+    if ! ip netns exec "${NS_CLIENT}" ping -c 5 -i 0.2 -W 2 "${tgt}" >/dev/null 2>&1; then
       echo "[SKIP] ${mode}/${scen}: không ping được ${tgt}"
       echo "$(date -Iseconds),${mode},${scen},${tgt},SKIP,SKIP,100" >> "${OUT_CSV}"
       continue
